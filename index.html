@@ -3008,7 +3008,9 @@ const nitroMirror=(()=>{
  let wheel,whole,bitten;
  function prepare(){
    const cover=$('hero');
-   if(!cover.naturalWidth)return false;
+   // An HTTP image can report its dimensions long before drawImage has pixels.
+   // Never cache an empty grip. Keep the normal mirror until the cover is ready.
+   if(!cover.complete||!cover.naturalWidth)return false;
    function cut(x,y,w,h,path){
      return sprite(w,h,(b,o,r,c)=>{
        c.translate(-x,-y);c.clip(new Path2D(path),'evenodd');c.drawImage(cover,0,0)
@@ -3030,6 +3032,8 @@ const nitroMirror=(()=>{
    });
    return true
  }
+ // Build once off the racing path, after the same image used by the title has decoded.
+ $('hero').decode().then(()=>{if(!wheel)prepare()}).catch(()=>{});
  function ease(t){
    const f=clamp(t,0,1);return f*f*(3-2*f)
  }
