@@ -3002,24 +3002,55 @@ const steering=(()=>{
 })();
 </script>
 <script>'use strict';
-// Game sprites reuse the atlas driver and both grips from the cover.
+// Game sprites reuse the portrait and both grips from the night drive cover.
 // Source paths are in night-drive.png pixels, with independent wheel and wrist pivots.
 const nitroMirror=(()=>{
- let wheel,whole,bitten;
+ let cabin,wheel,wrist,whole,bitten;
  function prepare(){
    const cover=$('hero');
    // An HTTP image can report its dimensions long before drawImage has pixels.
-   // Never cache an empty grip. Keep the normal mirror until the cover is ready.
+   // Wait for the cover before caching any part of the portrait.
    if(!cover.complete||!cover.naturalWidth)return false;
    function cut(x,y,w,h,path){
      return sprite(w,h,(b,o,r,c)=>{
        c.translate(-x,-y);c.clip(new Path2D(path),'evenodd');c.drawImage(cover,0,0)
      })
    }
+   // Only the areas behind the moving props need a clean plate. Reuse the
+   // opposite window, cheek and scarf so the light on the face stays intact.
+   cabin=sprite(1660,672,(b,o,r,c)=>{
+     c.translate(-320,-224);c.drawImage(cover,0,0);
+     function reflect(axis,x,y,w,h){
+       c.save();c.translate(axis,0);c.scale(-1,1);
+       c.drawImage(cover,x,y,w,h,x,y,w,h);c.restore()
+     }
+     reflect(2260,270,220,320,680);
+     c.save();
+     c.clip(new Path2D('M1346 645Q1344 563 1411 521Q1483 483 1559 526Q1610 558 1610 635Q1610 687 1557 723L1554 781 1500 859 1471 855 1402 761 1404 726Q1357 707 1346 645Z'));
+     b(1555,495,60,370,'#0d0d21');
+     c.drawImage(cover,1168,557,147,72,1344,495,213,132);
+     c.drawImage(cover,1544,482,21,35,1544,510,21,87);
+     c.save();
+     c.beginPath();c.ellipse(1377,508,67,46,0,0,Math.PI*2);c.clip();
+     reflect(2310,862,452,145,104);c.restore();
+     // Reflect the outline below the light beam, never the lit left jaw.
+     c.save();c.clip(new Path2D('M1340 597L1558 597 1557 717 1340 758Z'));
+     reflect(2310,728,597,251,158);c.restore();
+     c.drawImage(cover,1080,675,153,47,1390,718,166,48);
+     c.drawImage(cover,1080,675,153,47,1370,766,182,96);
+     c.restore();
+     // Uncover the collar as the steering hand moves left or right.
+     c.save();
+     c.clip(new Path2D('M736 839L740 748Q780 694 844 695Q900 694 924 747Q1160 690 1375 791L1450 895H694Z'));
+     c.drawImage(cover,966,670,248,55,685,688,781,205);
+     c.restore()
+   });
    wheel=cut(692,695,758,200,
     'M698 890L715 865 747 838Q726 783 748 750Q785 698 845 697Q893 696 920 742L948 742Q1193 695 1366 791L1450 888H1328Q1238 807 1091 818Q955 816 864 891Z');
+   wrist=cut(1430,773,108,85,
+    'M1435 780L1535 780Q1517 856 1484 855Q1455 854 1435 780Z');
    whole=cut(1344,504,266,360,
-    'M1350 637Q1348 559 1414 524Q1483 488 1556 530Q1606 561 1605 628Q1606 687 1555 720L1553 759 1538 790 1490 854 1432 794 1405 763 1407 727Q1355 704 1350 637Z M1451 612Q1451 589 1481 589Q1512 588 1512 612Q1512 633 1480 633Q1451 633 1451 612Z');
+    'M1350 637Q1348 559 1414 524Q1483 488 1556 530Q1606 561 1605 628Q1606 687 1555 720Q1558 804 1484 806Q1405 804 1407 727Q1355 704 1350 637Z M1451 612Q1451 589 1481 589Q1512 588 1512 612Q1512 633 1480 633Q1451 633 1451 612Z');
    bitten=sprite(266,360,(b,o,r,c)=>{
      c.drawImage(whole,0,0);
      // Leave three shallow scallops where the leading edge met the mouth.
@@ -3043,82 +3074,73 @@ const nitroMirror=(()=>{
    c.lineTo(x,y+h-d);c.lineTo(x,y+d);c.closePath()
  }
  function rush(c,t){
-   c.fillStyle=['#145193','#722457','#101944'][weather];c.fillRect(0,0,600,228);
    const shades=['#98fdff','#4183ed','#f375bf','#fff6e3','#46dcff'];
-   for(let i=0;i<42;i++){
-     // Twin fans of light racing away from the vanishing point.
-     const side=i%2?1:-1,dy=(i*71%239)-119;
-     const f=mod(i*.382+t*(2.1+i%4*.22),1),a=.31+.8*f*f;
-     const x=300+side*a*300,y=112+dy*a;
-     const tail=.07+.26*f;
+   for(let i=0;i<36;i++){
+     // Neon reflections stream outwards along the side windows.
+     const side=i%2?1:-1,dy=(i*71%287)-143;
+     const f=mod(i*.382+t*(2.1+i%4*.22),1),a=.58+.65*f*f;
+     const x=300+side*a*300,y=112+dy*a,tail=.03+.21*f;
      c.fillStyle=shades[i%5];
      c.beginPath();c.moveTo(x,y);
      c.lineTo(x-side*300*tail,y-dy*tail);
-     c.lineTo(x,y+(3+i%8)*f);c.fill()
-   }
-   for(const side of [1,-1]){
-     c.fillStyle='#111530';c.beginPath();c.moveTo(300+side*200,228);
-     c.lineTo(300+side*253,228);c.lineTo(300+side*170,0);c.lineTo(300+side*135,0);c.fill()
+     c.lineTo(x,y+(3+i%6)*f);c.fill()
    }
  }
  function draw(mx,my){
-   if(!wheel&&!prepare())return 0;
-   const c=typeLayer,age=jetDuration-me.jet,still=reduced.matches;
-   const pop=still?1:Math.min(ease(age/.12),ease(me.jet/.15));
-   const width=Math.round(Math.min(146,W*.38)*( .72+.28*pop)),h=Math.round(width*.38);
-   const t=still?0:age,reach=ease((age-.13)/.32)-ease((age-.62)/.36);
-   const chew=Math.sin(2*Math.PI*clamp((age-.57)/.54,0,1)*2);
+   const c=typeLayer,active=me.jet>0,age=active?jetDuration-me.jet:0,still=reduced.matches;
+   const pop=active&&!still?Math.min(ease(age/.16),ease(me.jet/.19)):0;
+   const base=Math.min(106,W*.32),wide=Math.min(146,W*.38);
+   const width=Math.round(base+(wide-base)*pop),h=Math.round(width*.38);
+   const reach=ease((age-.13)/.32)-ease((age-.62)/.36);
+   const chew=still?0:Math.sin(4*Math.PI*clamp((age-.57)/.54,0,1));
    c.save();c.translate(mx-width/2,my);c.scale(width/600,h/228);
-   c.fillStyle='#090e30';pane(c,-13,-9,626,246,30);c.fill();
+   c.fillStyle='#080920';pane(c,-14,-10,628,248,32);c.fill();
    const edge=c.createLinearGradient(0,0,600,0);
-   edge.addColorStop(0,'#ff58ad');edge.addColorStop(.25,'#e3ffff');
-   edge.addColorStop(.85,'#51faff');edge.addColorStop(1,'#8092ff');
-   c.fillStyle=edge;pane(c,-6,-3,612,234,23);c.fill();
-   pane(c,0,3,600,222,17);c.clip();
-   rush(c,t);
-   const lean=Math.round(me.steer*12);
-   c.save();c.translate(lean,still?0:Math.round(Math.sin(81*t)*2));
-   // Driver's right paw appears on the viewer's left. Its angle follows steering.
-   const nod=Math.round(reach*7+3*chew);
-   c.drawImage(drivers[0],122,-67+nod);
-   if(age>.34&&age<.62){
-     c.fillStyle='#512636';c.beginPath();c.ellipse(300,115+nod,14,9,0,0,Math.PI*2);c.fill()
-   }
-   c.save();c.translate(276,372);c.rotate(me.steer*.19);
-   c.drawImage(wheel,-205,-219,365,96);c.restore();
-   // Bend at the elbow, bring the doughnut up, take one bite, then pull back.
-   const x=458-117*reach,y=125+39*reach-13*Math.sin(reach*Math.PI)+3*chew;
-   c.save();c.translate(x,y);c.rotate(-.11+.24*reach);
-   c.drawImage(age<.56?whole:bitten,-64,-55,128,173);c.restore();
-   if(!still&&age>.57&&age<1.05){
-     for(let i=0;i<9;i++){
-       const u=(age-.57-i*.016)*2.9;
-       if(u<0||u>1)continue;
-       c.fillStyle=['#ff4082','#ffe091','#ff9d4c'][i%3];
-       c.fillRect(323+i*3+(i*14-48)*u,119+i%3*9+109*u*u-30*u,8-3*u,7-3*u)
+   edge.addColorStop(0,active?'#58edff':'#5899da');edge.addColorStop(.28,'#dceaff');
+   edge.addColorStop(.72,'#8e89d1');edge.addColorStop(1,active?'#ff579f':'#d069a6');
+   c.fillStyle=edge;pane(c,-6,-3,612,234,24);c.fill();
+   pane(c,0,3,600,222,18);c.clip();
+   c.fillStyle='#0d0d21';c.fillRect(0,0,600,228);
+   if(cabin||prepare()){
+     // The normal mirror and the boost close-up share the same camera and art.
+     const lean=Math.round(me.steer*19),shake=pop*Math.sin(81*age)*4;
+     c.save();c.translate(300,114);c.scale(.375,.375);
+     c.translate(-1155+lean,-560+Math.round(shake+chew*5));
+     c.drawImage(cabin,320,224);
+     // Driver's right paw stays on the wheel, on the viewer's left.
+     c.save();c.translate(1090,1230);c.rotate(me.steer*.105);
+     c.drawImage(wheel,692-1090,695-1230);c.restore();
+     // Left wrist raises the top-left edge of the icing to the original mouth.
+     const lift=618+5*reach-21*Math.sin(reach*Math.PI);
+     c.save();c.translate(1478-245*reach,lift);
+     c.save();c.translate(0,152);c.rotate(-.76*reach);
+     c.drawImage(wrist,-50,0,108,85+92*reach);c.restore();
+     c.rotate(.08*reach);
+     const tookBite=active?age>=.56:race.stats.jets>0;
+     c.drawImage(tookBite?bitten:whole,-134,-114);c.restore();
+     if(!still&&age>.57&&age<1.05){
+       for(let i=0;i<9;i++){
+         const u=(age-.57-i*.016)*2.9;
+         if(u<0||u>1)continue;
+         c.fillStyle=['#ff4082','#ffe091','#ff9d4c'][i%3];
+         c.fillRect(1168+i*7+(i*31-103)*u,548+i%3*16+271*u*u-80*u,16-6*u,14-6*u)
+       }
+     }
+     c.restore();
+     if(pop>0){
+       c.globalAlpha=pop;rush(c,age);
+       const light=mod(age*1070,930)-180;
+       c.fillStyle='#ceffff26';c.beginPath();
+       c.moveTo(light,0);c.lineTo(light+83,0);c.lineTo(light-4,228);c.lineTo(light-87,228);c.fill()
      }
    }
    c.restore();
-   if(!still){
-     const light=mod(t*1070,930)-180;
-     c.fillStyle='#ceffff30';c.beginPath();
-     c.moveTo(light,0);c.lineTo(light+83,0);c.lineTo(light-4,228);c.lineTo(light-87,228);c.fill()
-   }
-   c.restore();
-   return h+2
+   return my+h+2
  }
  return draw
 })();
 function drawMirror(mx,my){
- if(me.jet>0){
-   const height=nitroMirror(mx,my);
-   if(height)return my+height
- }
- box(mx-36,my,72,29,'#0a1236');box(mx-38,my+3,76,23,'#0a1236');
- box(mx-34,my+2,68,25,'#a4e8e1');box(mx-36,my+4,72,21,'#a4e8e1');
- g.save();g.beginPath();g.rect(mx-34,my+2,68,25);g.clip();
- image(faces[0],mx+me.steer*4,my+37,1.08);g.restore();
- return my+29
+ return nitroMirror(mx,my)
 }
 </script>
 <script>'use strict';
