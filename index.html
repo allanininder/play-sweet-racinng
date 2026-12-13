@@ -587,6 +587,23 @@ body::after{top:auto;bottom:1.5%;filter:hue-rotate(138deg);mask-image:linear-gra
 @container cockpit (orientation:landscape) and (max-width:520px){
  #radio{top:max(25cqh,95px)}
 }
+
+/* A single screen-sized target also catches taps outside the skip label. */
+#opening{
+ position:absolute;inset:0;width:100%;height:100%;z-index:6;
+ background:#090923;color:var(--frost);outline-offset:-4px
+}
+#openingScene{width:100%;height:100%;display:block}
+#opening span{
+ position:absolute;right:max(4vmin,calc(var(--right) + 10px));bottom:max(4vmin,calc(var(--bottom) + 9px));
+ display:flex;align-items:center;gap:.45em;padding:.68em 1em .58em;
+ font:800 clamp(12px,2.45vmin,25px)/1 Oxanium,sans-serif;letter-spacing:.11em;
+ background:#090c27cf;border:1px solid #83c4ff;transform:skew(-10deg);
+ box-shadow:0 2px #392761
+}
+#opening svg{width:1.32em;height:1em;color:var(--cyan)}
+#opening:is(:focus-visible,:hover) span{border-color:var(--pink)}
+@media(prefers-reduced-motion:reduce){#opening{display:none}}
 </style>
 <!-- Oxanium font license
 Copyright 2019 The Oxanium Project Authors (https://github.com/sevmeyer/oxanium)
@@ -855,6 +872,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 </section>
 <div id="options"><button class="pixel" id="back">HOME</button><button class="pixel" id="toMap">MAP</button><button class="pixel primary" id="confirm"></button></div></div>
 </section>
+<button id="opening" type="button" aria-label="Skip opening">
+ <canvas id="openingScene" aria-hidden="true"></canvas>
+ <span>SKIP<svg viewBox="0 0 22 14" aria-hidden="true"><path d="M1 1h3l6 6-6 6H1l6-6zM9 1h3l6 6-6 6H9l6-6zM19 1h2v12h-2z"/></svg></span>
+</button>
 </main>
 </div>
 <script>'use strict';
@@ -2145,8 +2166,9 @@ const raceView=(()=>{
    if(available()&&!leaving)await rotate(false)
  }
  reducedMotion.addEventListener('change',()=>{if(reducedMotion.matches)animation?.cancel()});
- enter();
+ const ready=enter();
  return {
+   ready,
    get width(){return view.clientWidth},
    get height(){return view.clientHeight},
    get turned(){return turned},
@@ -3122,6 +3144,314 @@ function drawMirror(mx,my){
 }
 </script>
 <script>'use strict';
+// One short, self-contained race before the title. Time is in beats of Neon
+// (135 BPM). The cutscene never creates a GrandPrix or touches cup records.
+const opening=(()=>{
+ const skip=$('opening'),screen=$('openingScene'),c=screen.getContext('2d');
+ const hero=$('hero'),still=matchMedia('(prefers-reduced-motion: reduce)');
+ const pink='#ff4796',ice='#6df5ff',navy='#090923',milk='#fff3ee';
+ const bpm=135,duration=12;
+ let playing=false,started=false,raf=0,clock=0,last=0,w=480,h=270,mid=240;
+ let skyline,near,sky;
+ const ramp=(t,a,b)=>clamp((t-a)/(b-a),0,1);
+ function ease(t,a,b){const f=ramp(t,a,b);return f*f*(3-2*f)}
+ function rect(x,y,width,height,color){
+   c.fillStyle=color;c.fillRect(Math.round(x),Math.round(y),Math.max(1,Math.round(width)),Math.max(1,Math.round(height)))
+ }
+ function poly(color,...xy){
+   c.fillStyle=color;c.beginPath();
+   for(let i=0;i<xy.length;i+=2)c.lineTo(Math.round(xy[i]),Math.round(xy[i+1]));
+   c.closePath();c.fill()
+ }
+ function star(x,y,s,color){
+   rect(x-s,y,2*s+1,1,color);rect(x,y-s,1,2*s+1,color);
+   if(s>3)rect(x-1,y-1,3,3,milk)
+ }
+ function glow(x,y,r,color){
+   const light=c.createRadialGradient(x,y,0,x,y,r);
+   light.addColorStop(0,color);light.addColorStop(1,color.slice(0,7)+'00');
+   rect(x-r,y-r,r*2,r*2,light)
+ }
+ // Static pixel layers scroll at different speeds. Cache all the window grids.
+ function buildings(foreground){
+   return sprite(1100,178,(b,o,r,g)=>{
+     let seed=foreground?107:207;
+     const random=n=>{seed=seed*16807%2147483647;return seed%n};
+     for(let x=0;x<1100;){
+       const width=(foreground?15:7)+random(foreground?26:15);
+       const tall=(x<386||x>464)&&(x<492||x>640);
+       const height=13+random(tall?(foreground?99:74):30);
+       const y=178-height,col=foreground?'#101130':'#3e377e';
+       const edge=foreground?'#273077':'#625395';
+       b(x,y,width,height,col);b(x,y,width/4,height,edge);
+       b(x+2,y-4,width*.49,5,col);
+       if(random(3)===1){
+         b(x+5,y-14,1,12,col);b(x+5,y-15,1,2,'#ff7eae')
+       }
+       if(foreground&&height>50){
+         b(x,y,width,1,random(2)?pink:ice);
+         b(x+width-2,y,1,height,'#444a9b')
+       }
+       const color=['#66c6ff','#936bfb','#4074d3','#ff739c','#6eecff'][random(5)];
+       for(let j=y+4;j<178;j+=foreground?5:4){
+         for(let k=x+2;k<x+width-3;k+=foreground?5:4){
+           if(random(8)<4)continue;
+           b(k,j,foreground?3:2,foreground?2:1,foreground?(random(9)?color:'#ffdfbf'):'#9d84d0')
+         }
+       }
+       x+=width+random(3)
+     }
+   })
+ }
+ function fit(){
+   const ratio=raceView.width/Math.max(1,raceView.height);
+   w=screen.width=Math.round(270*clamp(ratio,.65,3.2));h=screen.height=270;
+   mid=Math.round(w/2);c.imageSmoothingEnabled=false;
+   sky=c.createLinearGradient(0,0,0,180);
+   for(const [at,color] of [[0,'#080822'],[.32,'#1c1952'],[.6,'#6544a3'],[.84,'#f577ae'],[1,'#ffab96']])sky.addColorStop(at,color)
+ }
+ function cityView(t,y,turn){
+   rect(0,0,w,h,sky);
+   for(let i=0;i<83;i++){
+     const x=mod(i*173+turn*.16,w),py=(i*i*17+43*i+11)%108;
+     if(i%13===0)star(x,py,2+Math.round(Math.sin(t*2+i)),milk);
+     else rect(x,py,1,1,i%2?'#98acff':'#fffaff')
+   }
+   // Pixel moon and thin clouds above the city.
+   const mx=mid-Math.min(w*.24,110)+turn*.65,my=y-73;
+   glow(mx,my,61,'#ac95ff77');
+   for(let j=-21;j<=21;j++){
+     const d=Math.round(Math.sqrt(441-j*j));
+     rect(mx-d,my+j,d*2,1,j<6?milk:'#ffcdeb')
+   }
+   for(let i=0;i<8;i++){
+     const x=mx-72+(i*33)%106-t*1.2;
+     rect(x,my+10+(i*3)%17,14+i*4,i%2+1,'#c090d3aa')
+   }
+   c.drawImage(skyline,Math.round(mid-550+turn*.37),y-181);
+   // A lit observation tower, above both layers of rooftops.
+   const tx=mid+Math.min(114,w*.27)+turn*.57;
+   glow(tx,y-89,28,'#fc52bc55');
+   poly('#242554',tx-11,y,tx-2,y-86,tx+2,y-86,tx+11,y);
+   rect(tx-1,y-96,2,90,'#ff74ab');rect(tx-1,y-93,1,37,milk);
+   for(const level of [66,84]){
+     rect(tx-7,y-level-3,14,7,navy);rect(tx-10,y-level-2,20,4,pink);
+     rect(tx-9,y-level-2,18,2,milk)
+   }
+   star(tx,y-96,3,pink);
+   c.drawImage(near,Math.round(mid-550+turn*.84),y-177);
+   glow(mid+turn,y,62,'#ff6bb680')
+ }
+ // Every lamp, lane marker and rail post is projected from its distance
+ // along the highway, so they pass the camera faster near the bottom.
+ function freeway(t,x,y,boost){
+   const span=Math.min(340,Math.max(212,w*.655)),depth=h-y;
+   const z=t*.59+Math.max(0,t-7)*.74;
+   const bottom=mid-(x-mid)*.42;
+   const X=(k,d)=>x+(bottom-x+span*k)*d,Y=d=>y+depth*d;
+   function strip(k1,k2,d1,d2,color){
+     poly(color,X(k1,d1),Y(d1),X(k2,d1),Y(d1),X(k2,d2),Y(d2),X(k1,d2),Y(d2))
+   }
+   const asphalt=c.createLinearGradient(0,y,0,h);
+   asphalt.addColorStop(0,'#6862ae');asphalt.addColorStop(.38,'#302e62');asphalt.addColorStop(1,'#111230');
+   rect(0,y,w,h-y,asphalt);
+   for(const side of [-1,1]){
+     const col=side<0?ice:pink;
+     strip(side*.95,side*6,0,1.08,'#171332');
+
+     strip(side*.93,side*.97,0,1.08,col);
+     strip(side*.77,side*.92,0,1.08,side<0?'#169acc40':'#ff45952f');
+     strip(side*.74,side*.75,0,1.08,'#a593ce60');
+     const sx=X(side*.96,1.7);
+     poly('#18153b',x,y,sx,h+depth*.7,sx,h+depth*.7-99,x,y);
+     for(let j=0;j<3;j++){
+       const a=h+depth*.7-j*36;
+       poly(j===1?col:'#6f72ba',x,y,sx,a-6,sx,a,x,y)
+     }
+     for(let i=30;i>=0;i--){
+       const d=1/(i+1.07-mod(z*3,1)),end=1/(i+1.53-mod(z*3,1));
+       if(end>1.03)continue;
+       strip(side*.31,side*.33,end,Math.min(d,1.08),'#c9dff6');
+       strip(side*.84,side*.92,end,Math.min(d,1.08),col);
+       const p=X(side,d),v=Y(d);
+       rect(p-4*d,v-62*d,8*d,60*d,'#3e4084');
+       rect(p-2*d,v-62*d,4*d,15*d,col)
+     }
+     for(let i=9;i>=0;i--){
+       const d=.89/(i+1.05-mod(z,1)),p=X(side*1.05,d),v=Y(d);
+       if(p< -65||p>w+65)continue;
+       const top=v-246*d,tip=p-side*56*d;
+       rect(p,top,7*d,220*d,navy);
+       poly(navy,p,top,p+6*d,top+8*d,tip,top-19*d,tip,top-27*d);
+       glow(tip,top-21*d,36*d,side<0?'#4acbff96':'#ff5a9ca6');
+       poly(milk,tip,top-27*d,tip+side*26*d,top-17*d,tip+side*26*d,top-11*d,tip,top-21*d)
+     }
+   }
+   if(boost>0){
+     for(let i=0;i<60;i++){
+       const a=i*2.39996,f=mod(t*(1.42+i%5*.08)+i*.321,1);
+       const u=Math.cos(a)*w*.67,v=Math.sin(a)*h*.74;
+       const d=.45+f*f*.89;
+       poly([ice,'#ffffffad','#8488ff',pink][i%4],x+u*d,y+v*d,
+         x+u*(d-.24*f*boost),y+v*(d-.24*f*boost),x+u*d-v*.014,y+v*d+u*.014)
+     }
+   }
+ }
+ function car(id,x,y,s,t,jet){
+   const img=cars[id][Math.floor(t*11)%4],width=Math.round(img.width*s),height=Math.round(img.height*s);
+   const floor=Math.round(y),base=floor+Math.round(Math.sin(t*9+id)*s*.58);
+   c.save();c.translate(Math.round(x),base);
+   c.fillStyle='#05051bb8';c.beginPath();c.ellipse(0,-s,width*.48,4*s,0,0,Math.PI*2);c.fill();
+   if(jet>0)for(const side of [-1,1]){
+     const nozzle=side*width*.28,len=(51+5*Math.sin(t*55))*jet*s;
+     glow(nozzle,0,22*s,'#40dcffaa');
+     for(const [k,color] of [[1,'#3567ff'],[.7,'#44eeff'],[.36,'#ffffff']]){
+       poly(color,nozzle-8*s*k,-9*s,nozzle+8*s*k,-9*s,nozzle+side*len*.3*k,len*k)
+     }
+   }
+   c.drawImage(img,-Math.round(width/2),-height,width,height);
+   for(const side of [-1,1]){
+     const lamp=width*(id?.22:.31)*side,at=-height*(id?.27:.26);
+     glow(lamp,at,width*.134,'#ff304b7a');
+     if(!id)rect(lamp-1.5*s,at-1*s,3*s,1.4*s,'#ffdee1cc')
+   }
+   c.restore()
+ }
+ function raceShot(t){
+   const jet=ease(t,7,7.63),launch=ease(t,9.3,11.42);
+   const turn=(Math.sin(t*.93+.32)*.075+.065*(1-ease(t,0,3)))*Math.min(w,500);
+   const x=mid+turn,y=Math.round(166-50*ease(t,0,2.4)-jet*9);
+   cityView(t,y,turn);freeway(t,x,y,jet);
+   if(!cars)return;
+   const fit=Math.min(1,w/385);
+   // Rivals fall behind the camera one at a time as the flower car accelerates.
+   for(const [id,lane,start,pass] of [[2,-.30,.25,8.6],[1,.55,.46,7.8],[3,-.61,.53,7.12]]){
+     const d=start+.045*Math.sin(t+id)+1.44*ramp(t,pass,pass+1.56)**2;
+     const offset=lane+(id===2?-.34*ease(t,6.7,8.9):.036*Math.sin(t*2+id));
+     const px=x+(offset*Math.min(w*.75,360)-turn*1.42)*d;
+     if(d<1.65)car(id,px,y+(h-y)*d,1.46*d*fit,t,0)
+   }
+   const py=255+(1-ease(t,.45,2.3))*154-13*jet-103*launch;
+   const px=mid+Math.min(w,500)*(-.165*(1-ease(t,.5,3.1))+.039*Math.sin(t*1.38)*(1-launch))+turn*launch;
+   const scale=(1.8-.42*jet-1.08*launch)*fit;
+   if(t<4){
+     const drop=ease(t,1.93,3.74);
+     const dx=x+(px-x)*drop,dy=-32+(py-scale*57+32)*drop;
+     const size=20+27*drop;
+     if(t>1.93&&t<3.78){
+       glow(dx,dy,size,'#ff559074');c.save();c.translate(dx,dy);c.rotate(t*3.4);
+       c.drawImage(dropArt.donut,-size/2,-size/2,size,size);c.restore();
+       star(dx+size*.45,dy-size*.3,4,milk)
+     }
+     if(t>3.66){
+       const f=(t-3.66)/.34;
+       for(let i=0;i<16;i++){
+         const a=i*Math.PI/8;
+         star(dx+Math.cos(a)*f*68,dy+Math.sin(a)*f*51,3,i%2?milk:pink)
+       }
+     }
+   }
+   car(0,px,py,scale,t,jet)
+ }
+ // The close-up is a camera crop of the existing cover. The light travels
+ // across its windshield, then the shot cuts back to the same stretch of road.
+ function cockpit(t){
+   const f=ease(t,4,6.98);
+   const scale=Math.max(h/817,Math.min(w/(825+207*f),h/404));
+   const x=Math.min(1152+36*f,1672-w/(2*scale)),y=436+43*f;
+   const left=Math.round(mid-x*scale),top=Math.round(h*.5-y*scale);
+   rect(0,0,w,h,navy);
+   c.save();
+   c.translate(left,top);c.scale(scale,scale);c.drawImage(hero,0,0);
+   c.globalCompositeOperation='screen';
+   const p=1800-520*(t-4);
+   const strip=c.createLinearGradient(p-85,0,p+160,115);
+   strip.addColorStop(0,'#75dcff00');strip.addColorStop(.46,'#fff2ce75');
+   strip.addColorStop(.52,'#ffffff99');strip.addColorStop(.6,'#ffaec443');strip.addColorStop(1,'#ffaec400');
+   rect(0,0,1672,941,strip);c.restore();
+   const pulse=Math.sin(Math.PI*ramp(t,5.56,6.85));
+   if(pulse>.02)star(left+1421*scale,top+546*scale,Math.round(12*pulse),milk);
+   // Speed streaks trace the direction of the original diagonal headlight.
+   for(let i=0;i<26;i++){
+     const xx=mod(93*i-t*(340+37*(i%5)),w+165)-130;
+     const yy=(i%2?h-32:26)+(i*59%41)-21-(xx-mid)*.115;
+     poly(i%3?'#fff5eb95':'#56eaffca',xx,yy,xx+100,yy-13,xx+12,yy+2)
+   }
+ }
+ // Cut along a moving diagonal so the bright leading edge always meets
+ // the next shot. During the last wipe the live title is behind the canvas.
+ function draw(t){
+   const out=t>=11.03;
+   if(out)c.clearRect(0,0,w,h);
+   if(!out&&(!hero.complete||!hero.naturalWidth)){raceShot(t);return}
+   if(!out&&(t<3.82||t>=7.18)){raceShot(t);return}
+   if(t>=4.18&&t<6.82){cockpit(t);return}
+   if(t>=11.61)return;
+   const first=t<5;
+   const f=out?ramp(t,11.03,11.61):first?ramp(t,3.82,4.18):ramp(t,6.82,7.18);
+   const x=(w+230)*f-120;
+   if(!out){
+     if(first)cockpit(t);else raceShot(t)
+   }
+   c.save();c.beginPath();c.moveTo(x+49,0);c.lineTo(w+100,0);
+   c.lineTo(w+100,h);c.lineTo(x-49,h);c.closePath();c.clip();
+   if(first||out)raceShot(t);else cockpit(t);
+   c.restore();
+   for(const [offset,width,color] of [[0,44,'#eefbff'],[49,12,pink],[-26,21,ice],[-38,5,'#fff7ef']]){
+     const q=x+offset;poly(color,q+49,0,q+49+width,0,q-49+width,h,q-49,h)
+   }
+ }
+ function stop(){
+   if(!playing)return;
+   playing=false;cancelAnimationFrame(raf);
+   skip.hidden=true;
+   $('cover').inert=$('top').inert=false;
+   $('menu').style.removeProperty('translate');
+   $('actions').style.removeProperty('opacity');
+   $('top').style.removeProperty('opacity');
+   if(!started)nightDrive.show(true);
+   screen.width=screen.height=1;near=skyline=sky=null
+ }
+ function frame(ms){
+   if(!playing)return;
+   const prev=clock;
+   if(last)clock+=Math.min(.1,(ms-last)/1000)*bpm/60;
+   last=ms;
+   if(clock>=duration){stop();return}
+   if(clock>=11.03){
+     if(!started){nightDrive.show(true);started=true}
+     const rest=1-ease(clock,11.04,11.8);
+     $('menu').style.translate=(-rest*112)+'% 0';
+     $('actions').style.opacity=$('top').style.opacity=String(ease(clock,11.37,12))
+   }
+   if(audio?.state==='running'&&sound){
+     if(prev<3.68&&clock>=3.68)tone(740,.15,0,1480);
+     if(prev<7&&clock>=7)tone(84,.37,0,430)
+   }
+   draw(clock);raf=requestAnimationFrame(frame)
+ }
+ async function start(){
+   if(still.matches||skip.hasAttribute("data-preview")){skip.hidden=true;return}
+   playing=true;skip.hidden=false;
+   $('cover').inert=$('top').inert=true;nightDrive.show(false);
+   skyline=buildings(false);near=buildings(true);fit();draw(0);skip.style.background='transparent';
+   // Keep the establishing shot visible while the phone is turning. A slow
+   // image download must never trap a player behind the opening.
+   try{
+     const art=Promise.all([loaded,hero.decode()]);
+     await Promise.all([raceView.ready,Promise.race([art,new Promise(resolve=>setTimeout(resolve,2500))])])
+   }catch{stop();return}
+   if(!playing)return;
+   fit();draw(0);raf=requestAnimationFrame(frame)
+ }
+ skip.onclick=stop;
+ still.addEventListener('change',()=>{if(still.matches)stop()});
+ window.addEventListener('trackresize',()=>{if(playing){fit();draw(clock)}});
+ document.addEventListener('visibilitychange',()=>{last=0});
+ return {start,stop,get active(){return playing}}
+})();
+</script>
+<script>'use strict';
 const canvas=$('road'),g=canvas.getContext('2d',{alpha:false});
 // Split text from the pixel-art scene. Type is rendered at display resolution.
 const instruments=$('instruments'),typeLayer=instruments.getContext('2d');
@@ -3224,6 +3554,7 @@ function clearInput(){
  keys.clear();pointers.clear();stickId=null;axis=stickY=0;fire=false
 }
 function state(next){
+ if(opening.active)opening.stop();
  if(mode==='ceremony'&&next!=='ceremony')podiumShow.stop();
  mode=next;clearInput();motor();
  if(next==='run'||next==='coast')raceMusic.run(lap());
@@ -3384,7 +3715,9 @@ function gamepad(){
    if(!$('tuning').hidden&&tune&&tune!==tuneDirection)steering.adjust(tune);
    tuneDirection=tune;
    padDirection=dir;
-   if(mode==='ceremony'){
+   if(opening.active){
+     if(a&&!padA||b&&!padB||menu&&!padStart)opening.stop()
+   }else if(mode==='ceremony'){
      if(a&&!padA||b&&!padB||menu&&!padStart)podiumShow.advance()
    }else if(menu&&!padStart)togglePause();
    else if(a&&!padA&&cars){
@@ -3403,6 +3736,12 @@ addEventListener('gamepaddisconnected',pause);
 addEventListener('keydown',e=>{
  if(e.ctrlKey||e.metaKey||e.altKey)return;
  const code=e.code;
+ if(opening.active){
+   if(['Space','Enter','Escape','KeyA','KeyB','KeyX','KeyZ'].includes(code)){
+     e.preventDefault();if(!e.repeat)opening.stop()
+   }
+   return
+ }
  if(e.target===$('sensitivity')&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(code))return;
  if(mode==='coast')return;
  if(mode==='ceremony'){
@@ -3753,7 +4092,7 @@ function render(){
  nitroFX();drawDropBurst();hud();controls()
 }
 title();
-
+opening.start();
 </script>
 </body>
 </html>
