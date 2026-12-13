@@ -607,7 +607,8 @@ body::after{top:auto;bottom:1.5%;filter:hue-rotate(138deg);mask-image:linear-gra
 
 /* Keep the cover and controls out of view until the last frame. */
 body:has(#cover.prelude)::before,body:has(#cover.prelude)::after{display:none}
-#cover.prelude{background:#000}
+/* A turned viewport can round to one pixel less than the handset width. */
+body:has(#cover.prelude),#viewport:has(#cover.prelude),#cover.prelude{background:#000}
 #tapStart,#cover.prelude #scene,#cover.prelude #menu,#cover.prelude~#top{display:none}
 #cover.prelude:not([inert]) #tapStart{
  display:flex;position:absolute;inset:0;width:100%;height:100%;
