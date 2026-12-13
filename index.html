@@ -562,6 +562,31 @@ body::after{top:auto;bottom:1.5%;filter:hue-rotate(138deg);mask-image:linear-gra
  #details:has(#dropLegend),#dropLegend{gap:.24em}
  #details:has(#dropLegend) div{padding:.21em .45em}
 }
+
+/* Leave thumb clearance beyond the cutout, even in a rotated Safari tab. */
+#stick{left:max(calc(var(--left) + 18px),calc(4vmin + clamp(22px,4cqw,36px)))}
+#radio{border-color:var(--rival);pointer-events:none}
+#radio b{color:var(--rival)}
+#radio:after{border-top-color:var(--rival)}
+@container cockpit (orientation:landscape) and (min-aspect-ratio:1.25){
+ #radio{
+   --inset:max(2.6vmin,calc(var(--right) + 5px));
+   top:max(16cqh,calc(2.6vmin + 45px));left:auto;right:var(--inset);transform:none;
+   font-size:clamp(11px,min(3.48cqh,2.02cqw),34px);line-height:1.23;white-space:normal;
+   max-width:calc(50cqw - 29cqh - var(--inset));padding:.48em .77em;gap:.58em
+ }
+ #radio canvas{flex:none}
+ #radio:after{left:auto;right:12%}
+}
+@container cockpit (max-aspect-ratio:1.249){
+ #radio{top:30%;left:50%;transform:translateX(-50%);max-width:70%;font-size:min(3.1cqw,3.25cqh);white-space:normal}
+}
+@container cockpit (orientation:portrait){
+ #radio{top:24%}
+}
+@container cockpit (orientation:landscape) and (max-width:520px){
+ #radio{top:max(25cqh,95px)}
+}
 </style>
 <!-- Oxanium font license
 Copyright 2019 The Oxanium Project Authors (https://github.com/sevmeyer/oxanium)
@@ -1046,6 +1071,11 @@ const names=['Rakko','Satchel','Worker','Ramen'];
 const taunts=[[],['Need a map?','Picnic time already?'],
  ['Nice lawn mowing!','Found a new job?'],
  ['Noodles turn faster!','My soup is getting cold!']];
+const leadLines=[[],
+ ['Want my spare map?', 'I packed a tow rope!', 'Lost again, Rakko?', 'Did you stop for snacks?'],
+ ['Still on your break?', 'Try second gear!', 'Clock in, Rakko!', 'That pedal works, right?'],
+ ['My noodles run faster!', 'Your soup went cold!', 'Extra slow, please!', 'Even my egg passed you!']];
+const banterPeriod=20;
 function nextPad(z){
  const d=mod(z,lengthM);
  for(const [at,x] of gates)if(at>d)return {gap:at-d,x};
@@ -1099,7 +1129,9 @@ class GrandPrix{
    this.me={...vehicle(0,-.34,0),steer:0,slide:0,gas:0,drift:false,lock:0,protect:0};
    this.bots=[vehicle(1,.36,9),vehicle(2,-.34,5),vehicle(3,.35,.45)];
    this.field=[this.me,...this.bots];
-   this.stats={drifts:0,jets:0,hits:0,blocks:0,shoves:0,passes:0,outs:0,taunts:0,sweets:0,obstacles:0,smashes:0};
+   this.nextCall=null;this.radioFree=0;this.speaker=0;
+   this.lineIndex=[0,0,0,0];
+   this.stats={leadTaunts:0,drifts:0,jets:0,hits:0,blocks:0,shoves:0,passes:0,outs:0,taunts:0,sweets:0,obstacles:0,smashes:0};
  }
  order(){
    return this.field.slice().sort((a,b)=>(a.finish||Infinity)-(b.finish||Infinity)||b.z-a.z);
@@ -1136,11 +1168,32 @@ class GrandPrix{
      this.stats.outs++;
      if(p.attacker&&Math.abs(noPush)<=edge&&p.push*p.x>0&&Math.abs(p.push)>.4){
        this.stats.taunts++;this.event('taunt',p.attacker);p.attacker=0;
+       this.radioFree=this.t+2.3;
      }
    }
    p.push*=Math.exp(-dt*5.2);
    if(Math.abs(p.push)<.4)p.attacker=0;
    p.lock=Math.max(0,p.lock-dt);p.protect=Math.max(0,p.protect-dt);
+ }
+ // Race time stops in the pause menu. The staggered starting grid does
+ // not count as a pass, and a change of NPC leader never restarts the round.
+ updateRadio(){
+   const leader=this.bots.reduce((a,b)=>b.z>a.z?b:a);
+   if(this.done||this.t<2||leader.z<=this.me.z){
+     if(this.nextCall!==null)this.event('endBanter');
+     this.nextCall=null;return
+   }
+   if(this.nextCall===null){
+     this.nextCall=Math.max(this.t,this.radioFree);
+     if(!this.speaker)this.speaker=leader.id
+   }
+   if(this.t+1e-7<this.nextCall||this.t<this.radioFree)return;
+   const id=this.speaker,lines=leadLines[id];
+   this.stats.leadTaunts++;
+   this.event('banter',id,lines[this.lineIndex[id]++%lines.length]);
+   this.speaker=id%this.bots.length+1;
+   this.nextCall+=banterPeriod/this.bots.length;
+   this.radioFree=this.t+2.3
  }
  plan(b){
    const p=this.me, gap=b.z-p.z, dv=p.speed-b.speed;
@@ -1310,6 +1363,7 @@ class GrandPrix{
      if(winner){this.first=winner.finish;if(winner.id)this.event('lastChance')}
    }
    this.done=!!this.me.finish||!!(this.first&&this.t-this.first>=10);
+   this.updateRadio();
  }
 }
 </script>
@@ -2948,6 +3002,122 @@ const steering=(()=>{
 })();
 </script>
 <script>'use strict';
+// Game sprites reuse the atlas driver and both grips from the cover.
+// Source paths are in night-drive.png pixels, with independent wheel and wrist pivots.
+const nitroMirror=(()=>{
+ let wheel,whole,bitten;
+ function prepare(){
+   const cover=$('hero');
+   if(!cover.naturalWidth)return false;
+   function cut(x,y,w,h,path){
+     return sprite(w,h,(b,o,r,c)=>{
+       c.translate(-x,-y);c.clip(new Path2D(path),'evenodd');c.drawImage(cover,0,0)
+     })
+   }
+   wheel=cut(692,695,758,200,
+    'M698 890L715 865 747 838Q726 783 748 750Q785 698 845 697Q893 696 920 742L948 742Q1193 695 1366 791L1450 888H1328Q1238 807 1091 818Q955 816 864 891Z');
+   whole=cut(1344,504,266,360,
+    'M1350 637Q1348 559 1414 524Q1483 488 1556 530Q1606 561 1605 628Q1606 687 1555 720L1553 759 1538 790 1490 854 1432 794 1405 763 1407 727Q1355 704 1350 637Z M1451 612Q1451 589 1481 589Q1512 588 1512 612Q1512 633 1480 633Q1451 633 1451 612Z');
+   bitten=sprite(266,360,(b,o,r,c)=>{
+     c.drawImage(whole,0,0);
+     // Leave three shallow scallops where the leading edge met the mouth.
+     for(const [x,y] of [[21,90],[42,61],[73,43]]){
+       c.globalCompositeOperation='source-atop';
+       o(x,y,32,31,'#842749');o(x,y,28,27,'#ffe195')
+     }
+     c.globalCompositeOperation='destination-out';
+     for(const [x,y] of [[21,90],[42,61],[73,43]])o(x,y,22,21,'black')
+   });
+   return true
+ }
+ function ease(t){
+   const f=clamp(t,0,1);return f*f*(3-2*f)
+ }
+ function pane(c,x,y,w,h,d){
+   c.beginPath();c.moveTo(x+d,y);c.lineTo(x+w-d,y);c.lineTo(x+w,y+d);
+   c.lineTo(x+w,y+h-d);c.lineTo(x+w-d,y+h);c.lineTo(x+d,y+h);
+   c.lineTo(x,y+h-d);c.lineTo(x,y+d);c.closePath()
+ }
+ function rush(c,t){
+   c.fillStyle=['#145193','#722457','#101944'][weather];c.fillRect(0,0,600,228);
+   const shades=['#98fdff','#4183ed','#f375bf','#fff6e3','#46dcff'];
+   for(let i=0;i<42;i++){
+     // Twin fans of light racing away from the vanishing point.
+     const side=i%2?1:-1,dy=(i*71%239)-119;
+     const f=mod(i*.382+t*(2.1+i%4*.22),1),a=.31+.8*f*f;
+     const x=300+side*a*300,y=112+dy*a;
+     const tail=.07+.26*f;
+     c.fillStyle=shades[i%5];
+     c.beginPath();c.moveTo(x,y);
+     c.lineTo(x-side*300*tail,y-dy*tail);
+     c.lineTo(x,y+(3+i%8)*f);c.fill()
+   }
+   for(const side of [1,-1]){
+     c.fillStyle='#111530';c.beginPath();c.moveTo(300+side*200,228);
+     c.lineTo(300+side*253,228);c.lineTo(300+side*170,0);c.lineTo(300+side*135,0);c.fill()
+   }
+ }
+ function draw(mx,my){
+   if(!wheel&&!prepare())return 0;
+   const c=typeLayer,age=jetDuration-me.jet,still=reduced.matches;
+   const pop=still?1:Math.min(ease(age/.12),ease(me.jet/.15));
+   const width=Math.round(Math.min(146,W*.38)*( .72+.28*pop)),h=Math.round(width*.38);
+   const t=still?0:age,reach=ease((age-.13)/.32)-ease((age-.62)/.36);
+   const chew=Math.sin(2*Math.PI*clamp((age-.57)/.54,0,1)*2);
+   c.save();c.translate(mx-width/2,my);c.scale(width/600,h/228);
+   c.fillStyle='#090e30';pane(c,-13,-9,626,246,30);c.fill();
+   const edge=c.createLinearGradient(0,0,600,0);
+   edge.addColorStop(0,'#ff58ad');edge.addColorStop(.25,'#e3ffff');
+   edge.addColorStop(.85,'#51faff');edge.addColorStop(1,'#8092ff');
+   c.fillStyle=edge;pane(c,-6,-3,612,234,23);c.fill();
+   pane(c,0,3,600,222,17);c.clip();
+   rush(c,t);
+   const lean=Math.round(me.steer*12);
+   c.save();c.translate(lean,still?0:Math.round(Math.sin(81*t)*2));
+   // Driver's right paw appears on the viewer's left. Its angle follows steering.
+   const nod=Math.round(reach*7+3*chew);
+   c.drawImage(drivers[0],122,-67+nod);
+   if(age>.34&&age<.62){
+     c.fillStyle='#512636';c.beginPath();c.ellipse(300,115+nod,14,9,0,0,Math.PI*2);c.fill()
+   }
+   c.save();c.translate(276,372);c.rotate(me.steer*.19);
+   c.drawImage(wheel,-205,-219,365,96);c.restore();
+   // Bend at the elbow, bring the doughnut up, take one bite, then pull back.
+   const x=458-117*reach,y=125+39*reach-13*Math.sin(reach*Math.PI)+3*chew;
+   c.save();c.translate(x,y);c.rotate(-.11+.24*reach);
+   c.drawImage(age<.56?whole:bitten,-64,-55,128,173);c.restore();
+   if(!still&&age>.57&&age<1.05){
+     for(let i=0;i<9;i++){
+       const u=(age-.57-i*.016)*2.9;
+       if(u<0||u>1)continue;
+       c.fillStyle=['#ff4082','#ffe091','#ff9d4c'][i%3];
+       c.fillRect(323+i*3+(i*14-48)*u,119+i%3*9+109*u*u-30*u,8-3*u,7-3*u)
+     }
+   }
+   c.restore();
+   if(!still){
+     const light=mod(t*1070,930)-180;
+     c.fillStyle='#ceffff30';c.beginPath();
+     c.moveTo(light,0);c.lineTo(light+83,0);c.lineTo(light-4,228);c.lineTo(light-87,228);c.fill()
+   }
+   c.restore();
+   return h+2
+ }
+ return draw
+})();
+function drawMirror(mx,my){
+ if(me.jet>0){
+   const height=nitroMirror(mx,my);
+   if(height)return my+height
+ }
+ box(mx-36,my,72,29,'#0a1236');box(mx-38,my+3,76,23,'#0a1236');
+ box(mx-34,my+2,68,25,'#a4e8e1');box(mx-36,my+4,72,21,'#a4e8e1');
+ g.save();g.beginPath();g.rect(mx-34,my+2,68,25);g.clip();
+ image(faces[0],mx+me.steer*4,my+37,1.08);g.restore();
+ return my+29
+}
+</script>
+<script>'use strict';
 const canvas=$('road'),g=canvas.getContext('2d',{alpha:false});
 // Split text from the pixel-art scene. Type is rendered at display resolution.
 const instruments=$('instruments'),typeLayer=instruments.getContext('2d');
@@ -3281,7 +3451,7 @@ document.addEventListener('visibilitychange',()=>{
 function lap(){return Math.min(laps,1+Math.floor(me.z/lengthM))}
 function position(){return race.order().indexOf(race.me)+1}
 function message(s,d){notice=s;flash=d}
-function raceEvent(type,id){
+function raceEvent(type,id,line){
  switch(type){
  case 'warning':tone(349,.08,0,285);tone(349,.09,.14,285);break;
  case 'land':tone(120,.14,0,42);break;
@@ -3307,12 +3477,20 @@ function raceEvent(type,id){
  case 'jet':tone(185,.45,0,1270);tone(247,.32,.05,1450);message('BOOST!',.46);break;
  case 'repel':tone(480,.13,0,145);message('BUMP!',.54);break;
  case 'hit':kick=.23;tone(155,.16,0,46);break;
+ case 'endBanter':
+   if($('radio').dataset.kind==='banter')radioUntil=0;
+   break;
+ case 'banter':
  case 'taunt':{
    const speaker=document.createElement('span'),name=document.createElement('b');
    name.textContent=names[id];
-   speaker.append(name,taunts[id][(race.stats.taunts-1)%taunts[id].length]);
+   speaker.append(name,line||taunts[id][(race.stats.taunts-1)%taunts[id].length]);
+   $('radio').dataset.kind=type;
+   $('radio').style.setProperty('--rival',liveries[id][2]);
    $('radio').replaceChildren(portraitIcon(id),speaker);
-   radioUntil=clock+1.78;tone(560);tone(420,.12,.12);break;
+   radioUntil=clock+(line?2:1.78);
+   const pitch=line?[0,660,495,825][id]:560;
+   tone(pitch,.075);tone(.75*pitch,.1,.1);break;
  }
  }
 }
@@ -3509,10 +3687,7 @@ function hud(){
  const mx=Math.round(W/2),my=30,tw=small?64:82;
  plate(mx-tw/2,7,tw,20,night,3);
  text(time(elapsed),mx,17,small?11:14,'#f5faff','center',false);
- box(mx-36,my,72,29,'#0a1236');box(mx-38,my+3,76,23,'#0a1236');
- box(mx-34,my+2,68,25,'#a4e8e1');box(mx-36,my+4,72,21,'#a4e8e1');
- g.save();g.beginPath();g.rect(mx-34,my+2,68,25);g.clip();
- image(faces[0],mx+me.steer*4,my+37,1.08);g.restore();
+ const mirrorBottom=drawMirror(mx,my);
  if(W>=350||portrait){
    g.save();typeLayer.save();g.translate(hudLeft,0);typeLayer.translate(hudLeft,0);
    race.order().forEach((car,i)=>{
@@ -3525,7 +3700,7 @@ function hud(){
    g.restore();typeLayer.restore()
  }
  gauges();
- const yMsg=Math.round((horizon+59)*.5);
+ const yMsg=Math.round((horizon+mirrorBottom)*.5);
  if(go>-.56){
    text(go>0?Math.ceil(go):'GO!',W/2,yMsg,34,go>0?'#fff9fe':cyan,'center',true,true);
    if(go>0){
@@ -3540,7 +3715,7 @@ function hud(){
      plate(left+5,y-9,w*.25,1.2,pink,0);
      text(label,left+w/2,y,sz*fit,'#fff','center',false,true)
    }
- }else if(clock>=radioUntil){
+ }else if(clock>=radioUntil||race.first||W>=400){
    if(race.first&&!race.done)text(Math.ceil(10-race.t+race.first)+' s LEFT',W/2,yMsg,16,pink,'center',true,true);
    else if(flash>0)text(notice,W/2,yMsg,14,boost>0?cyan:'#fff','center',true,true);
    else if(Math.abs(me.x)>edge)text('OFF TRACK!',W/2,yMsg,14,pink,'center',true,true);
