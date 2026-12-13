@@ -521,6 +521,47 @@ body::after{top:auto;bottom:1.5%;filter:hue-rotate(138deg);mask-image:linear-gra
 @container cockpit (orientation:portrait){
  #cover[hidden]~#top #fullScreen{position:absolute;right:calc(50% + .75cqw);top:calc(100% + 2.2cqw)}
 }
+
+/* Stick tuning is shared by Controls and Pause. */
+#tuning{background:#090c29bd;border:var(--stroke) solid #455ca2;border-radius:.4em;display:grid;padding:.54em .68em;gap:.25em;text-align:left}
+#tuning header,.tuneRow{display:flex;align-items:center;gap:.64em}
+#tuning header label{font-size:.94em;letter-spacing:.055em;color:var(--cyan);font-weight:800}
+#sensitivityValue{font-size:1.18em;color:var(--pink);font-weight:800;min-width:3.1em}
+#resetStick{margin-left:auto;font-size:.82em;padding:.56em .84em .48em}
+.tuneRow button{font-size:1.42em;line-height:1;width:1.8em;height:1.7em;padding:0 0 .04em;--cut:polygon(.32em 0,100% 0,100% calc(100% - .32em),calc(100% - .32em) 100%,0 100%,0 .32em)}
+.tuneRow button:disabled{opacity:.45}
+#sensitivityTrack{display:flex;flex:1;align-items:center;min-width:0;height:2.56em;cursor:pointer}
+#sensitivity{
+ appearance:none;-webkit-appearance:none;pointer-events:none;width:100%;margin:0;padding:0;border:0;
+ background:linear-gradient(90deg,#69f4ff,#7b9aff var(--amount),#354270 var(--amount));
+ border-radius:.17em;height:.47em;box-shadow:0 0 0 .12em #111637;font:inherit
+}
+#sensitivity:focus-visible{outline:.15em solid #fff;outline-offset:.42em}
+#sensitivity::-webkit-slider-thumb{
+ appearance:none;-webkit-appearance:none;width:1.4em;height:1.5em;
+ background:#ff6da7;border:.18em solid #fff0fa;border-radius:.18em;box-shadow:0 .15em 0 #992268
+}
+#sensitivity::-moz-range-thumb{
+ box-sizing:border-box;width:1.4em;height:1.5em;background:#ff6da7;
+ border:.18em solid #fff0fa;border-radius:.18em;box-shadow:0 .15em 0 #992268
+}
+#basicControls{display:grid;gap:inherit}
+@container cockpit (orientation:landscape){
+ .panel:has(#dropLegend){width:min(91cqw,45em);font-size:min(3.48cqh,1.92cqw,26px);gap:.6em;padding:.95em 1.15em}
+ #details:has(#dropLegend){grid-template-columns:1fr 1fr;gap:.32em .64em}
+ #details:has(#dropLegend)>:not(#basicControls,#dropLegend){grid-column:1/-1}
+ #details #padHelp{justify-content:center;gap:1em}
+ #basicControls,#dropLegend{grid-template-rows:repeat(3,1fr);gap:.29em}
+ #details #pauseHelp{color:var(--frost);border-color:#6672aa}
+}
+@container cockpit (min-height:511px) and (orientation:landscape){
+ .panel:has(#dropLegend){font-size:min(3.08cqh,1.92cqw,26px)}
+}
+@container cockpit (orientation:portrait){
+ .panel:has(#dropLegend){font-size:min(3.48cqw,2.46cqh,30px);gap:.52em}
+ #details:has(#dropLegend),#dropLegend{gap:.24em}
+ #details:has(#dropLegend) div{padding:.21em .45em}
+}
 </style>
 <!-- Oxanium font license
 Copyright 2019 The Oxanium Project Authors (https://github.com/sevmeyer/oxanium)
@@ -777,7 +818,17 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <button class="pixel square" id="exit" aria-label="Exit to main game" title="Exit to main game" hidden><svg viewBox="0 0 16 16"><path d="M2 3h2v2h2v2h2V5h2V3h2V1h2v4h-2v2h-2v2h2v2h2v4h-2v-2h-2v-2H8V9H6v2H4v2H2v2H0v-4h2V9h2V7H2V5H0V1h2z"/></svg></button>
 </div>
 <section class="overlay" id="popup" role="dialog" aria-modal="true" aria-labelledby="heading" hidden>
-<div class="panel"><h2 id="heading"></h2><div id="details"></div><div id="options"><button class="pixel" id="back">HOME</button><button class="pixel" id="toMap">MAP</button><button class="pixel primary" id="confirm"></button></div></div>
+<div class="panel"><h2 id="heading"></h2><div id="details"></div>
+<section id="tuning" aria-label="Steering" hidden>
+ <header><label for="sensitivity">STICK SENSITIVITY</label><output for="sensitivity" id="sensitivityValue">100%</output>
+  <button class="pixel" id="resetStick" aria-label="Reset sensitivity to 100%">RESET</button></header>
+ <section class="tuneRow">
+  <button class="pixel" id="softer" aria-label="Decrease sensitivity">−</button>
+  <label id="sensitivityTrack"><input id="sensitivity" type="range" min="50" max="200" step="5" value="100"></label>
+  <button class="pixel" id="sharper" aria-label="Increase sensitivity">+</button>
+ </section>
+</section>
+<div id="options"><button class="pixel" id="back">HOME</button><button class="pixel" id="toMap">MAP</button><button class="pixel primary" id="confirm"></button></div></div>
 </section>
 </main>
 </div>
@@ -2762,7 +2813,11 @@ const raceScreen=(()=>{
  const ios=/iP(hone|od|ad)/.test(navigator.userAgent)||
    (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
  const touch=()=>navigator.maxTouchPoints>0||matchMedia('(any-pointer: coarse)').matches;
- const current=()=>document.fullscreenElement||document.webkitFullscreenElement;
+ // A launch tap in the same-origin main game may have expanded our iframe.
+ const frame=window.frameElement;
+ const host=frame?.ownerDocument;
+ const expanded=doc=>doc?.fullscreenElement||doc?.webkitFullscreenElement;
+ const current=()=>expanded(document)||(frame&&expanded(host)===frame?frame:null);
  const standalone=()=>navigator.standalone===true||installed.matches||full.matches&&!current();
  const native=()=>!!(root.requestFullscreen&&document.fullscreenEnabled!==false||
    root.webkitRequestFullscreen&&document.webkitFullscreenEnabled!==false);
@@ -2782,16 +2837,16 @@ const raceScreen=(()=>{
    if(!playing&&mode!=='title')return;
    const local=location.protocol==='file:'||location.protocol==='about:'&&document.baseURI.startsWith('file:');
    const steps=ios?[
-     'In Safari, tap <strong>Share</strong> <svg aria-hidden="true" viewBox="0 0 20 22"><path fill="none" stroke="currentColor" stroke-width="2" d="M6 8H2V21H18V8H14M10 15V2M5 7L10 2L15 7"/></svg> in the page menu.',
-     'Tap <strong>Add to Home Screen</strong>.',
-     'Turn on <strong>Open as Web App</strong> if shown, then tap <strong>Add</strong>.',
-     'Launch the game from your <strong>Home Screen</strong>.'
+     'Open the <strong>Page Menu</strong> beside the address bar in Safari.',
+     'Choose <strong>Hide Toolbar</strong>. Tap <strong>More (…)</strong> first if needed.',
+     'Tap the bottom edge to show the toolbar again.',
+     'For a separate app window, use <strong>Share → Add to Home Screen</strong>.'
    ]:[
      'Open the game in your mobile browser.',
      'Choose <strong>Install app</strong> or <strong>Add to Home screen</strong> from the menu if available.',
      'Start the game from your new icon.'
    ];
-   if(local)steps.unshift('Open the online game first.');
+   if(local&&!ios)steps.unshift('Open the online game first.');
    const html='<section id="installSteps">'+steps.map((s,i)=>'<div><b>0'+(i+1)+'</b><span>'+s+'</span></div>').join('')+'</section>';
    if(playing)previous=mode;
    panel(playing?'paused':'help','FULL SCREEN',html,playing?'RESUME':'GOT IT',playing?resume:title);
@@ -2813,12 +2868,17 @@ const raceScreen=(()=>{
    if(!current()){request(false);return}
    auto=false;
    try{
-     if(document.exitFullscreen)await document.exitFullscreen();
-     else await document.webkitExitFullscreen()
+     const owner=current()===frame?host:document;
+     if(owner.exitFullscreen)await owner.exitFullscreen();
+     else await owner.webkitExitFullscreen()
    }catch{/* The system may already have left full screen. */}
    sync()
  };
- for(const event of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(event,sync);
+ for(const event of ['fullscreenchange','webkitfullscreenchange']){
+   document.addEventListener(event,sync);
+   host?.addEventListener(event,sync);
+   if(host)addEventListener('pagehide',()=>host.removeEventListener(event,sync),{once:true})
+ }
  for(const query of [installed,full])query.addEventListener('change',sync);
  addEventListener('pageshow',sync);
  sync();
@@ -2830,10 +2890,68 @@ const raceScreen=(()=>{
 })();
 </script>
 <script>'use strict';
+const steering=(()=>{
+ const key='otterGP.stickSensitivity',slider=$('sensitivity'),track=$('sensitivityTrack');
+ const min=Number(slider.min),max=Number(slider.max),step=Number(slider.step);
+ let value=100,pointer=null;
+ try{
+   const n=Number(localStorage.getItem(key));
+   if(Number.isFinite(n)&&n>=min&&n<=max)value=Math.round(n/step)*step
+ }catch{}
+ function set(n){
+   const next=Math.max(min,Math.min(max,Math.round(n/step)*step));
+   if(next!==value){
+     value=next;
+     try{localStorage.setItem(key,String(value))}catch{}
+   }
+   slider.value=String(value);
+   slider.setAttribute('aria-valuetext',value+'%');
+   slider.style.setProperty('--amount',100*(value-min)/(max-min)+'%');
+   $('sensitivityValue').textContent=value+'%';
+   $('softer').disabled=value===min;
+   $('sharper').disabled=value===max
+ }
+ function adjust(dir){set(value+dir*step)}
+ $('softer').onclick=()=>adjust(-1);
+ $('sharper').onclick=()=>adjust(1);
+ $('resetStick').onclick=()=>set(100);
+ slider.oninput=()=>set(slider.valueAsNumber);
+ // Map physical touch to the logical horizontal axis, including rotation lock.
+ function drag(e){
+   if(e.pointerId!==pointer)return;
+   const r=track.getBoundingClientRect(),turned=raceView.turned;
+   const pos=turned?e.clientY-r.top:e.clientX-r.left;
+   const size=turned?r.height:r.width;
+   const thumb=parseFloat(getComputedStyle(slider).fontSize)*1.4;
+   set(min+(max-min)*(pos-thumb/2)/Math.max(1,size-thumb))
+ }
+ track.onpointerdown=e=>{
+   if(pointer!==null||e.button!==0)return;
+   e.preventDefault();pointer=e.pointerId;
+   track.setPointerCapture(pointer);slider.focus({preventScroll:true});drag(e)
+ };
+ track.onpointermove=drag;
+ track.onpointerup=track.onpointercancel=track.onlostpointercapture=e=>{
+   if(pointer===e.pointerId)pointer=null
+ };
+ addEventListener('trackorientation',()=>{pointer=null});
+ set(value);
+ return {
+   adjust,
+   // Vary the slope at center, keeping the existing dead zone and full lock.
+   apply(x){
+     if(value===100)return x;
+     const gain=value/100;
+     return x*gain/(1+(gain-1)*Math.abs(x))
+   }
+ }
+})();
+</script>
+<script>'use strict';
 const canvas=$('road'),g=canvas.getContext('2d',{alpha:false});
 // Split text from the pixel-art scene. Type is rendered at display resolution.
 const instruments=$('instruments'),typeLayer=instruments.getContext('2d');
-let chargeFlash=0,weather=0,padDirection=0;
+let chargeFlash=0,weather=0,padDirection=0,tuneDirection=0;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const coastDuration=2.2;
 let coast=null;
@@ -2841,7 +2959,7 @@ let pending=0,race,radioUntil=0,boost=0,mode='title',previous,clock=0,elapsed=0,
 let W,H,horizon,foot,half,portrait,sky,zoom;
 const keys=new Set(),pointers=new Map();
 let axis=0,stickId=null,stickY=0,fire=false,padAxis=0,padA=false,padB=false,padStart=false;
-const input=()=>axis||padAxis||(Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft')));
+const input=()=>steering.apply(axis||padAxis)||(Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft')));
 const holdDrift=()=>padA||keys.has('KeyA')||keys.has('KeyZ')||[...pointers.values()].includes('drift');
 let lastCaption='',buttonKeys='';
 function labels(pair){
@@ -2945,6 +3063,7 @@ function state(next){
  instruments.hidden=awards||!$('cover').hidden||mode==='map';
  $('map').hidden=mode!=='map';
  $('finishMark').toggleAttribute('hidden',!rolling);
+ $('tuning').hidden=true;
  $('popup').hidden=awards||playing||rolling||mode==='title'||mode==='map';
  $('popup').classList.toggle('results',mode==='done');
  $('top').hidden=awards||rolling||!$('popup').hidden||mode==='map';
@@ -2972,14 +3091,15 @@ function portraitIcon(id){
 function help(){
  if(!cars)return;
  panel('help','HOW TO RACE',
- '<section id="lineup"></section><p>Finish first after 3 laps to earn a star.</p><div><b>← →</b>Steer · Auto throttle</div><div><b>Z · DRIFT</b>Hold and turn into a bend</div><div><b>X · BOOST</b>Spend one of two charges</div><section id="dropLegend"></section><div><b>GAMEPAD</b>Left stick · A drift · B boost</div><div><b>PAUSE</b>P, Esc or Start</div>','RACE')
+ '<section id="lineup"></section><p>Finish first after 3 laps to earn a star.</p><section id="basicControls"><div><b>← →</b>Steer · Auto throttle</div><div><b>Z · DRIFT</b>Hold and turn into a bend</div><div><b>X · BOOST</b>Spend one of two charges</div></section><section id="dropLegend"><div id="pauseHelp"><b>PAUSE</b>P, Esc or Start</div></section><div id="padHelp"><b>GAMEPAD</b>Left stick · A drift · B boost</div>','RACE')
+ $('tuning').hidden=false;
  for(const [kinds,caption] of [[['donut','candy','cake'],'Sweets give +1 nitro'],[['rock','tire','log','snow'],'Dodge or boost through']]){
    const row=document.createElement('div'),icons=document.createElement('span');
    for(const kind of kinds){
      const pic=dropArt[kind];
      icons.append(sprite(pic.width,pic.height,(b,o,r,c)=>c.drawImage(pic,0,0)));
    }
-   row.append(icons,caption);$('dropLegend').append(row)
+   row.append(icons,caption);$('pauseHelp').before(row)
  }
  names.forEach((name,i)=>{
    const el=document.createElement('span');el.append(portraitIcon(i),name);$('lineup').append(el)
@@ -2995,7 +3115,8 @@ function start(){
 function pause(){
  if(!['run','count'].includes(mode))return;
  previous=mode;
- panel('paused','PAUSED','<p>'+stages[stage].name+' · '+periods[weather]+'</p><p>LAP '+lap()+' / 3 · '+time(elapsed)+'</p>','RESUME',resume)
+ panel('paused','PAUSED','<p>'+stages[stage].name+' · '+periods[weather]+'</p><p>LAP '+lap()+' / 3 · '+time(elapsed)+'</p>','RESUME',resume);
+ $('tuning').hidden=false
 }
 function resume(){unlock();state(previous)}
 function finish(){
@@ -3085,6 +3206,9 @@ function gamepad(){
    const dir=Math.abs(padAxis)>.55?Math.sign(padAxis):0;
    if(dir||a||b||menu)labels('AB');
    if(mode==='map'&&dir&&dir!==padDirection)selectStage(selected+dir);
+   const tune=Number(down(15))-Number(down(14));
+   if(!$('tuning').hidden&&tune&&tune!==tuneDirection)steering.adjust(tune);
+   tuneDirection=tune;
    padDirection=dir;
    if(mode==='ceremony'){
      if(a&&!padA||b&&!padB||menu&&!padStart)podiumShow.advance()
@@ -3105,6 +3229,7 @@ addEventListener('gamepaddisconnected',pause);
 addEventListener('keydown',e=>{
  if(e.ctrlKey||e.metaKey||e.altKey)return;
  const code=e.code;
+ if(e.target===$('sensitivity')&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(code))return;
  if(mode==='coast')return;
  if(mode==='ceremony'){
    if(e.target instanceof HTMLButtonElement&&['Enter','Space'].includes(code))return;
