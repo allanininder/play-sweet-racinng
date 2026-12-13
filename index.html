@@ -440,7 +440,8 @@ h2{margin:.1em 0}
 }
 
 /* Size the cover, menus, driving HUD and awards to the same logical screen. */
-html,body{width:100%;height:100%;overflow:hidden;overscroll-behavior:none;background-color:#08081e}
+html,body{width:100%;height:100%;overflow:hidden;overscroll-behavior:none}
+html{background:#000}
 body{position:fixed;inset:0;overflow:clip;-webkit-touch-callout:none}
 #viewport,main{overflow:clip}
 body{background:radial-gradient(ellipse at 50% 54%,#292067,#0a0e30 57%,#050619)}
@@ -3602,7 +3603,7 @@ const opening=(()=>{
    c.globalAlpha=1
  }
  // Cut along a moving diagonal so the bright leading edge always meets
- // the next shot. During the last wipe the live title is behind the canvas.
+ // the next shot. The last wipe clears to black before the title fades in.
  function draw(t){
    const out=t>=23.2;
    if(out)c.clearRect(0,0,w,h);
@@ -3624,6 +3625,11 @@ const opening=(()=>{
    }
  }
  const cover=$('cover');
+ let coverFade;
+ function cancelFade(){
+   coverFade?.cancel();
+   coverFade=null
+ }
  let waiting=!skip.hasAttribute('data-preview');
  cover.classList.toggle('prelude',waiting);
  function stop(){
@@ -3633,6 +3639,13 @@ const opening=(()=>{
    cover.inert=$('top').inert=false;
    cover.classList.remove('prelude');
    nightDrive.show(true);
+   // Fade the whole game over the black page so the HUD and edges appear
+   // with the artwork. A skip keeps the same transition at a faster pace.
+   if(!still.matches && document.body.animate){
+     coverFade=document.body.animate([{opacity:0},{opacity:1}],{
+       id:'coverFade',duration:clock>=duration?900:300,easing:'ease-in-out'
+     })
+   }
    introMix.halt();raceMusic.menu();introCabin.release();
    screen.width=screen.height=1;near=skyline=sky=null
  }
@@ -3653,6 +3666,7 @@ const opening=(()=>{
      await resumed;
      if(id!==runID||audio.state!=='running'||mode!=='title')return
    }
+   cancelFade();
    waiting=false;
    $('logo').setAttribute('tabindex','0');
    if(still.matches){cover.classList.remove('prelude');raceMusic.menu();return}
@@ -3682,10 +3696,10 @@ const opening=(()=>{
      }
    }
  }
- still.addEventListener('change',()=>{if(still.matches)stop()});
+ still.addEventListener('change',()=>{if(still.matches){stop();cancelFade()}});
  window.addEventListener('trackresize',()=>{if(playing){fit();draw(clock)}});
  document.addEventListener('visibilitychange',()=>{last=0;if(document.hidden)introMix.halt()});
- return {start,stop,get active(){return playing},get waiting(){return waiting},get busy(){return playing||waiting}}
+ return {start,stop,cancelFade,get active(){return playing},get waiting(){return waiting},get busy(){return playing||waiting}}
 })();
 </script>
 <script>'use strict';
@@ -3792,6 +3806,7 @@ function clearInput(){
 }
 function state(next){
  if(opening.active)opening.stop();
+ opening.cancelFade();
  if(mode==='ceremony'&&next!=='ceremony')podiumShow.stop();
  mode=next;clearInput();motor();
  if(next==='run'||next==='coast')raceMusic.run(lap());
