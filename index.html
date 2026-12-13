@@ -3,6 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#08081e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SWEET RACINNG">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>SWEET RACINNG</title>
 <link rel="preload" as="image" href="assets/2f530d99429bfc1d05c2.png" fetchpriority="high">
 <link rel="preload" as="image" href="assets/d72a66a1112a9533be68.png" fetchpriority="high">
@@ -10,7 +15,9 @@
 <meta property="og:title" content="SWEET RACINNG">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://allanininder.github.io/play-sweet-racinng/assets/2f530d99429bfc1d05c2.png">
-<link rel="icon" href="data:,">
+<link rel="manifest" href="./app.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="./touch-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <style>
 *{box-sizing:border-box;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 :root{--ink:#57343c;--gold:#ffdf77;--p:clamp(2px,.32vmin,6px);font-family:system-ui,sans-serif;color:var(--ink);font-weight:900}
@@ -489,6 +496,31 @@ body::after{top:auto;bottom:1.5%;filter:hue-rotate(138deg);mask-image:linear-gra
  }
  @keyframes gloss{0%,68%{transform:translateX(-110%)}91%,100%{transform:translateX(110%)}}
 }
+
+/* Keep browser controls outside the camera and the cutout. */
+#fullScreen{color:var(--cyan);--edge:linear-gradient(125deg,#8efaff,#556fe1 70%,#ff6aa6)}
+#fullScreen[aria-pressed=true] .enter,#fullScreen[aria-pressed=false] .leave{display:none}
+#fullScreen[aria-pressed=true]{color:var(--pink)}
+#top{right:max(2.6vmin,calc(var(--right) + 5px))}
+#installSteps{display:grid;gap:.44em}
+#installSteps div{justify-content:start;gap:.72em;padding:.48em .6em;border-color:#4672c4}
+#installSteps b{flex:none;color:var(--pink);font-size:1.07em}
+#installSteps strong,#installSteps svg{color:var(--cyan)}
+#installSteps svg{height:1.14em;width:1.14em;vertical-align:-.15em}
+.panel:has(#installSteps){width:min(92cqw,30em);font-size:min(4cqh,3.3cqw,24px)}
+#popup:has(#installSteps) #options button:not(#confirm){display:none}
+@container cockpit (orientation:landscape){
+ #menu{left:max(1.6%,calc(var(--left) + 6px))}
+}
+@container cockpit (min-aspect-ratio:19/10){
+ #menu{left:max(calc(29cqw - 48cqh),calc(var(--left) + 6px))}
+}
+@container cockpit (max-width:520px){
+ #cover[hidden]~#top #fullScreen{position:absolute;right:0;top:calc(100% + 1.2vmin)}
+}
+@container cockpit (orientation:portrait){
+ #cover[hidden]~#top #fullScreen{position:absolute;right:calc(50% + .75cqw);top:calc(100% + 2.2cqw)}
+}
 </style>
 <!-- Oxanium font license
 Copyright 2019 The Oxanium Project Authors (https://github.com/sevmeyer/oxanium)
@@ -735,6 +767,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 </div>
 <div id="top">
 <button id="tapMusic" hidden>TAP FOR MUSIC</button>
+<button class="pixel square" id="fullScreen" hidden aria-label="Full screen"><svg viewBox="0 0 20 20" aria-hidden="true">
+ <path class="enter" d="M1 1h7v3H4v4H1zM12 1h7v7h-3V4h-4zM1 12h3v4h4v3H1zM16 12h3v7h-7v-3h4z"/>
+ <path class="leave" d="M5 1h3v7H1V5h4zM12 1h3v4h4v3h-7zM1 12h7v7H5v-4H1zM12 12h7v3h-4v4h-3z"/>
+</svg></button>
 <button class="pixel square" id="music" aria-label="Mute music"><svg viewBox="0 0 20 20"><path d="M6 4L17 2v12h-1v1h-4v-1h-1v-3h1v-1h3V6L8 7v9H7v1H3v-1H2v-3h1v-1h3Z"/><path class="slash" d="M2 2L18 18" stroke="currentColor" stroke-width="2.8"/></svg></button>
 <button class="pixel square" id="sound" aria-label="Mute all"></button>
 <button class="pixel square" id="pause" aria-label="Pause" hidden><svg viewBox="0 0 16 16"><path d="M3 2h4v12H3zM9 2h4v12H9z"/></svg></button>
@@ -1494,7 +1530,7 @@ function jetZoom(){
  return t*t*(3-2*t)
 }
 function gauges(){
- const sx=Math.round(W/2),sy=portrait?Math.max(foot+19,H-102):H-29;
+ const sx=Math.round(W/2),sy=portrait?Math.max(foot+19,H-102):H-29-hudBottom;
  const bright=me.jet>0?'#56fff6':me.drift?'#ffdc58':white;
  box(sx-55,sy-10,110,28,'#50333def');
  text(Math.floor(me.speed*3.6)+' km/h',sx,sy,13,bright);
@@ -1945,6 +1981,8 @@ const raceView=(()=>{
  layout();
  addEventListener('resize',layout);
  addEventListener('pageshow',layout);
+ document.addEventListener('fullscreenchange',layout);
+ document.addEventListener('webkitfullscreenchange',layout);
  vv?.addEventListener('resize',layout);
  vv?.addEventListener('scroll',layout);
  // Cancel native panning, pinch zoom and long presses inside this game only.
@@ -2716,6 +2754,82 @@ const nightDrive=(()=>{
 })();
 </script>
 <script>'use strict';
+// Ask on a real tap. A Home Screen launch already has no browser UI.
+const raceScreen=(()=>{
+ const root=document.documentElement,button=$('fullScreen');
+ const installed=matchMedia('(display-mode: standalone)');
+ const full=matchMedia('(display-mode: fullscreen)');
+ const ios=/iP(hone|od|ad)/.test(navigator.userAgent)||
+   (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ const touch=()=>navigator.maxTouchPoints>0||matchMedia('(any-pointer: coarse)').matches;
+ const current=()=>document.fullscreenElement||document.webkitFullscreenElement;
+ const standalone=()=>navigator.standalone===true||installed.matches||full.matches&&!current();
+ const native=()=>!!(root.requestFullscreen&&document.fullscreenEnabled!==false||
+   root.webkitRequestFullscreen&&document.webkitFullscreenEnabled!==false);
+ let wasFull=false,auto=true,pending=false;
+ function sync(){
+   const on=!!current();
+   if(wasFull&&!on)auto=false; // Also respect Back, Esc and the system's exit gesture.
+   if(wasFull!==on)window.dispatchEvent(new Event('trackorientation'));
+   wasFull=on;
+   button.hidden=!touch()||(!on&&standalone());
+   button.setAttribute('aria-pressed',String(on));
+   button.title=on?'Exit full screen':native()?'Full screen':'How to play full screen';
+   button.setAttribute('aria-label',button.title)
+ }
+ function guide(){
+   const playing=mode==='count'||mode==='run';
+   if(!playing&&mode!=='title')return;
+   const local=location.protocol==='file:'||location.protocol==='about:'&&document.baseURI.startsWith('file:');
+   const steps=ios?[
+     'In Safari, tap <strong>Share</strong> <svg aria-hidden="true" viewBox="0 0 20 22"><path fill="none" stroke="currentColor" stroke-width="2" d="M6 8H2V21H18V8H14M10 15V2M5 7L10 2L15 7"/></svg> in the page menu.',
+     'Tap <strong>Add to Home Screen</strong>.',
+     'Turn on <strong>Open as Web App</strong> if shown, then tap <strong>Add</strong>.',
+     'Launch the game from your <strong>Home Screen</strong>.'
+   ]:[
+     'Open the game in your mobile browser.',
+     'Choose <strong>Install app</strong> or <strong>Add to Home screen</strong> from the menu if available.',
+     'Start the game from your new icon.'
+   ];
+   if(local)steps.unshift('Open the online game first.');
+   const html='<section id="installSteps">'+steps.map((s,i)=>'<div><b>0'+(i+1)+'</b><span>'+s+'</span></div>').join('')+'</section>';
+   if(playing)previous=mode;
+   panel(playing?'paused':'help','FULL SCREEN',html,playing?'RESUME':'GOT IT',playing?resume:title);
+   $('confirm').focus({preventScroll:true})
+ }
+ async function request(automatic){
+   if(pending||current()||standalone())return;
+   if(!native()){if(!automatic)guide();return}
+   pending=true;
+   try{
+     if(root.requestFullscreen)await root.requestFullscreen({navigationUI:'hide'});
+     else await root.webkitRequestFullscreen()
+   }catch{
+     auto=false;
+     if(!automatic)guide()
+   }finally{pending=false;sync()}
+ }
+ button.onclick=async()=>{
+   if(!current()){request(false);return}
+   auto=false;
+   try{
+     if(document.exitFullscreen)await document.exitFullscreen();
+     else await document.webkitExitFullscreen()
+   }catch{/* The system may already have left full screen. */}
+   sync()
+ };
+ for(const event of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(event,sync);
+ for(const query of [installed,full])query.addEventListener('change',sync);
+ addEventListener('pageshow',sync);
+ sync();
+ return {
+   start(){
+     if(auto&&matchMedia('(pointer: coarse)').matches&&navigator.userActivation?.isActive!==false)request(true)
+   }
+ }
+})();
+</script>
+<script>'use strict';
 const canvas=$('road'),g=canvas.getContext('2d',{alpha:false});
 // Split text from the pixel-art scene. Type is rendered at display resolution.
 const instruments=$('instruments'),typeLayer=instruments.getContext('2d');
@@ -2752,11 +2866,16 @@ function controls(){
  if(caption!==lastCaption){$('nitro').querySelector('small').textContent=caption;lastCaption=caption}
  $('radio').hidden=clock>=radioUntil;
 }
+let hudLeft=0,hudBottom=0;
 function resize(){
  const width=raceView.width,height=raceView.height;
  portrait=height>width;
  H=portrait?Math.round(270*clamp(height/width,1.18,1.8)):270;
  W=Math.round(H*width/height);
+ // The track fills the screen. Only the instruments need to clear the notch and home indicator.
+ const edges=getComputedStyle($('viewport'));
+ hudLeft=Math.round((parseFloat(edges.getPropertyValue('--left'))||0)*W/width);
+ hudBottom=Math.round((parseFloat(edges.getPropertyValue('--bottom'))||0)*H/height);
  canvas.width=W;canvas.height=H;g.imageSmoothingEnabled=false;
  const density=Math.min(devicePixelRatio||1,2,2560/Math.max(width,height));
  instruments.width=Math.round(width*density);
@@ -2868,7 +2987,7 @@ function help(){
 }
 function start(){
  if(!cars)return;
- unlock();best=records[stage].best;weather=Math.floor(Math.random()*3);
+ unlock();raceScreen.start();best=records[stage].best;weather=Math.floor(Math.random()*3);
  elapsed=clock=boost=kick=flash=chargeFlash=0;notice='';go=3;
  pending=0;radioUntil=0;dropBurst=coast=null;race=new GrandPrix(raceEvent);me=race.me;bots=race.bots;
  state('count');tone(480,.18);resize();
@@ -3255,11 +3374,13 @@ function drawCar(car,x,y,s){
 function hud(){
  const small=W<312,cyan='#76f5ff',pink='#ff84bd',night='#080b2af2';
  const width=small?54:67,cx=7+width/2;
+ typeLayer.save();typeLayer.translate(hudLeft,0);
  plate(7,7,width,35,night);
  plate(7,7,width,1.2,cyan,0);
  text(position(),cx-8,18,19,pink,'center',false,true);
  text('/ 4',cx+8,19,11,'#f4fcff','center',false,true);
  text('LAP  '+lap()+' / 3',cx,34,9,cyan,'center',false);
+ typeLayer.restore();
  const mx=Math.round(W/2),my=30,tw=small?64:82;
  plate(mx-tw/2,7,tw,20,night,3);
  text(time(elapsed),mx,17,small?11:14,'#f5faff','center',false);
@@ -3268,6 +3389,7 @@ function hud(){
  g.save();g.beginPath();g.rect(mx-34,my+2,68,25);g.clip();
  image(faces[0],mx+me.steer*4,my+37,1.08);g.restore();
  if(W>=350||portrait){
+   g.save();typeLayer.save();g.translate(hudLeft,0);typeLayer.translate(hudLeft,0);
    race.order().forEach((car,i)=>{
      const y=(portrait?56:46)+i*26;
      box(7,y,39,24,car===me?'#451837ec':'#0d1233df');
@@ -3275,6 +3397,7 @@ function hud(){
      text(i+1,16,y+12,10.5,car===me?pink:'#eff7ff','center',false,true);
      image(faces[car.id],34,y+23,.46)
    });
+   g.restore();typeLayer.restore()
  }
  gauges();
  const yMsg=Math.round((horizon+59)*.5);
@@ -3298,7 +3421,7 @@ function hud(){
    else if(Math.abs(me.x)>edge)text('OFF TRACK!',W/2,yMsg,14,pink,'center',true,true);
    else if(me.drift)text(me.gas>=2?'NITRO FULL!':'CHARGING',W/2,yMsg,13,me.gas>=2?yellow:cyan,'center',true,true);
  }
- const l=W*.28,r=W*.72,y=portrait?Math.max(foot+43,H-76):H-5;
+ const l=W*.28,r=W*.72,y=portrait?Math.max(foot+43,H-76):H-5-hudBottom;
  box(l,y,r-l,2,night);
  for(const car of [...bots,me]){
    const x=l+(r-l)*Math.min(1,car.z/total);
