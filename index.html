@@ -433,7 +433,9 @@ h2{margin:.1em 0}
 }
 
 /* Size the cover, menus, driving HUD and awards to the same logical screen. */
-html,body{width:100%;height:100%;background-color:#08081e}
+html,body{width:100%;height:100%;overflow:hidden;overscroll-behavior:none;background-color:#08081e}
+body{position:fixed;inset:0;overflow:clip;-webkit-touch-callout:none}
+#viewport,main{overflow:clip}
 body{background:radial-gradient(ellipse at 50% 54%,#292067,#0a0e30 57%,#050619)}
 body::before,body::after{
  content:"";position:fixed;width:110%;height:4.4vmin;transform:rotate(-10deg);opacity:.28;
@@ -442,13 +444,14 @@ body::before,body::after{
 }
 body::after{top:auto;bottom:1.5%;filter:hue-rotate(138deg);mask-image:linear-gradient(280deg,transparent 32%,#000)}
 #viewport{
- position:fixed;top:50%;left:50%;translate:-50% -50%;width:100%;height:100%;
- container:cockpit / size;isolation:isolate;overflow:hidden;background:#08081e;
+ position:absolute;top:var(--cy,50%);left:var(--cx,50%);translate:-50% -50%;
+ width:var(--vw,100%);height:var(--vh,100%);
+ container:cockpit / size;isolation:isolate;overflow:hidden;overflow:clip;background:#08081e;
  --top:env(safe-area-inset-top,0px);--bottom:env(safe-area-inset-bottom,0px);
  --left:env(safe-area-inset-left,0px);--right:env(safe-area-inset-right,0px)
 }
 #viewport.turned{
- width:100vh;height:100vw;width:100dvh;height:100dvw;transform:rotate(90deg);
+ width:var(--vh,100vh);height:var(--vw,100vw);transform:rotate(90deg);
  --top:env(safe-area-inset-right,0px);--bottom:env(safe-area-inset-left,0px);
  --left:env(safe-area-inset-top,0px);--right:env(safe-area-inset-bottom,0px)
 }
@@ -461,6 +464,31 @@ body::after{top:auto;bottom:1.5%;filter:hue-rotate(138deg);mask-image:linear-gra
 #turnHint strong{transform:skew(-10deg);font-weight:800}
 #turnHint b{color:var(--pink)}
 #phoneIcon{transform-origin:40px 40px}
+
+#cityLights{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#tapMusic{
+ position:absolute;right:calc(100% + 1.2vmin);top:50%;transform:translateY(-50%) skew(-8deg);
+ border:1px solid #74d9ff;background:#10132fee;color:#bafcff;white-space:nowrap;
+ letter-spacing:.07em;font:800 clamp(10px,2.25vmin,19px) Oxanium,sans-serif;padding:.48em .76em .37em
+}
+@media (prefers-reduced-motion:no-preference){
+ #scene.driving{animation:ride 1.78s ease-in-out infinite}
+ @keyframes ride{
+   0%,100%{transform:scale(1.015) translateY(.24%)}
+   25%{transform:scale(1.015) translateY(-.33%) rotate(-.12deg)}
+   43%{transform:scale(1.015) translateY(.15%)}
+   69%{transform:scale(1.015) translateY(-.24%) rotate(.1deg)}
+ }
+ .driving+#menu #logo use[href="#shine"]{animation:twinkle 2.67s ease infinite}
+ .driving+#menu #logo use[href="#shine"]:nth-last-child(2){animation-delay:-1.1s}
+ .driving+#menu #logo use[href="#shine"]:last-child{animation-delay:-1.8s}
+ @keyframes twinkle{0%,47%,100%{opacity:.25}58%,86%{opacity:1}}
+ .driving+#menu #mapBtn:after{
+   content:"";position:absolute;inset:0;background:linear-gradient(107deg,transparent 30%,#ffffff69 47%,transparent 47% 51%,#ffffff50 51% 55%,transparent 55%);
+   animation:gloss 3.56s linear infinite;pointer-events:none
+ }
+ @keyframes gloss{0%,68%{transform:translateX(-110%)}91%,100%{transform:translateX(110%)}}
+}
 </style>
 <!-- Oxanium font license
 Copyright 2019 The Oxanium Project Authors (https://github.com/sevmeyer/oxanium)
@@ -602,7 +630,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
  <use href="#shine" transform="translate(710 117) scale(.8)"/>
 </svg>
 <section id="cover">
-<div id="scene"><img id="hero" src='assets/2f530d99429bfc1d05c2.png' alt="A streak of city light crosses Rakko’s eyes at night. His right paw grips the wheel of his white convertible, his left holds a pink doughnut." draggable="false"></div>
+<div id="scene"><img id="hero" src='assets/2f530d99429bfc1d05c2.png' alt="A streak of city light crosses Rakko’s eyes at night. His right paw grips the wheel of his white convertible, his left holds a pink doughnut." draggable="false"><canvas id="cityLights" aria-hidden="true"></canvas></div>
 <div id="menu">
 <svg id="logo" viewBox="0 0 650 266" role="img" aria-label="SWEET RACINNG">
  <defs>
@@ -706,6 +734,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
  <div id="radio" role="status" hidden></div>
 </div>
 <div id="top">
+<button id="tapMusic" hidden>TAP FOR MUSIC</button>
 <button class="pixel square" id="music" aria-label="Mute music"><svg viewBox="0 0 20 20"><path d="M6 4L17 2v12h-1v1h-4v-1h-1v-3h1v-1h3V6L8 7v9H7v1H3v-1H2v-3h1v-1h3Z"/><path class="slash" d="M2 2L18 18" stroke="currentColor" stroke-width="2.8"/></svg></button>
 <button class="pixel square" id="sound" aria-label="Mute all"></button>
 <button class="pixel square" id="pause" aria-label="Pause" hidden><svg viewBox="0 0 16 16"><path d="M3 2h4v12H3zM9 2h4v12H9z"/></svg></button>
@@ -1202,24 +1231,30 @@ class GrandPrix{
 const raceMusic=(()=>{
  const tracks=[
    {url:'assets/5d97afa2c70084723bbe.mp3',bpm:174,bars:24},
-   {url:'assets/494199fcd53350025a80.mp3',bpm:192,bars:16}
+   {url:'assets/494199fcd53350025a80.mp3',bpm:192,bars:16},
+   {url:'assets/7488e4b0b53c27397d18.mp3',bpm:135,bars:24}
  ];
- const button=$('music');
+ const MENU=2,button=$('music'),hint=$('tapMusic');
  let ctx,bus,enabled=true,playing=false,wanted=0,active=null,upcoming=null,saved=0,failed=false;
  const preference='otterGP.music';
  try{enabled=localStorage.getItem(preference)!=='off'}catch{}
  function updateIcon(){
+   const pending=ctx&&enabled&&sound&&ctx.state!=='running'&&wanted===MENU;
+   hint.hidden=!pending||failed;
    button.setAttribute('aria-pressed',String(enabled));
-   button.title=failed?'Music unavailable':enabled?'Mute music':'Play music';
+   button.title=failed?'Music unavailable':pending?'Play music':enabled?'Mute music':'Play music';
    button.setAttribute('aria-label',button.title);
    button.classList.toggle('off',!enabled||failed)
  }
  function mix(){
    if(!bus)return;
+   updateIcon();
    // Leave headroom for motor, pads, drift cues and the finish jingle.
    bus.gain.setTargetAtTime(enabled&&sound?.30:0,ctx.currentTime,.012)
  }
+ hint.onclick=()=>unlock();
  button.onclick=()=>{
+   if(!hint.hidden){unlock();return}
    if(failed)return;
    enabled=!enabled;
    if(enabled&&!sound){sound=true;speaker()}
@@ -1240,8 +1275,9 @@ const raceMusic=(()=>{
  function init(context){
    if(ctx)return;
    ctx=context;bus=ctx.createGain();bus.gain.value=0;bus.connect(ctx.destination);
+   ctx.addEventListener('statechange',updateIcon);
    mix();
-   for(const t of tracks)load(t).catch(err=>{
+   for(const t of [tracks[MENU],tracks[0],tracks[1]])load(t).catch(err=>{
      console.warn('Music decode failed',err);t.error=true;
      if(tracks.every(t=>t.error)){failed=true;updateIcon()}
      sync()
@@ -1252,7 +1288,7 @@ const raceMusic=(()=>{
    node.buffer=track.buffer;node.loop=true;
    node.loopStart=track.offset;node.loopEnd=track.offset+track.duration;
    node.connect(gain);gain.connect(bus);
-   gain.gain.setValueAtTime(0,when);gain.gain.linearRampToValueAtTime(1,when+.009);
+   gain.gain.setValueAtTime(0,when);gain.gain.linearRampToValueAtTime(1,when+(track===tracks[MENU]?.28:.009));
    node.onended=()=>{node.disconnect();gain.disconnect()};
    node.start(when,track.offset+offset);
    return {node,gain,track,when,offset};
@@ -1275,7 +1311,7 @@ const raceMusic=(()=>{
    if(!playing||!ctx)return;
    const now=ctx.currentTime;
    promote(now);
-   const target=tracks[wanted].error?tracks[1-wanted]:tracks[wanted];
+   const target=tracks[wanted].error?(tracks.find(t=>!t.error)||tracks[wanted]):tracks[wanted];
    if(!target.buffer||upcoming||active?.track===target)return;
    if(!active){
      active=begin(target,now+.014,saved%target.duration);
@@ -1287,18 +1323,26 @@ const raceMusic=(()=>{
    stop(active,when-.036,.05);
    upcoming=begin(target,when)
  }
+ function menu(){
+   if(document.hidden)return;
+   wanted=MENU;playing=true;
+   if(enabled&&!ctx)unlock();
+   updateIcon();sync()
+ }
  function run(lap){
    wanted=lap>=3?1:0;playing=true;sync()
  }
  function halt(paused=false){
+   const fromMenu=wanted===MENU;
    playing=false;
    if(!paused){wanted=0;saved=0}
+   updateIcon();
    if(!ctx)return;
    const now=ctx.currentTime;promote(now);
    if(paused&&active)saved=active.track===tracks[wanted]?cursor(active,now):0;
-   stop(active,now,.045);stop(upcoming,now,.005);active=upcoming=null
+   stop(active,now,fromMenu?.24:.045);stop(upcoming,now,.005);active=upcoming=null
  }
- return {init,mix,run,halt}
+ return {init,mix,menu,run,halt}
 })();
 </script>
 <script>'use strict';
@@ -1878,8 +1922,20 @@ const raceView=(()=>{
  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
  const touch=matchMedia('(any-pointer:coarse)');
  let turned=false,leaving=false,animation=null;
+ // A rotated rectangle can otherwise extend past the document in iOS.
+ // Measure in physical screen axes first, then swap the two logical axes.
+ const vv=window.visualViewport;
+ let lastWidth=0,lastHeight=0;
  function layout(){
-   const next=(navigator.maxTouchPoints>0||touch.matches)&&innerWidth<=700&&innerWidth<innerHeight;
+   const w=vv?.width||innerWidth,h=vv?.height||innerHeight;
+   const next=(navigator.maxTouchPoints>0||touch.matches)&&w<=700&&w<h;
+   view.style.setProperty('--cx',((vv?.offsetLeft||0)+w/2)+'px');
+   view.style.setProperty('--cy',((vv?.offsetTop||0)+h/2)+'px');
+   if(w!==lastWidth||h!==lastHeight){
+     view.style.setProperty('--vw',w+'px');
+     view.style.setProperty('--vh',h+'px');
+     lastWidth=w;lastHeight=h
+   }
    if(next===turned)return;
    turned=next;
    view.classList.toggle('turned',turned);
@@ -1888,6 +1944,21 @@ const raceView=(()=>{
  }
  layout();
  addEventListener('resize',layout);
+ addEventListener('pageshow',layout);
+ vv?.addEventListener('resize',layout);
+ vv?.addEventListener('scroll',layout);
+ // Cancel native panning, pinch zoom and long presses inside this game only.
+ // Pointer events still drive both hands. Menu taps retain their native click.
+ const block=e=>{if(e.cancelable)e.preventDefault()};
+ const options={passive:false,capture:true};
+ for(const type of ['touchmove','gesturestart','gesturechange','gestureend'])
+   document.addEventListener(type,block,options);
+ document.addEventListener('touchstart',e=>{
+   if(e.touches.length>1||e.target.closest?.('#stick,#ab'))block(e)
+ },options);
+ view.addEventListener('contextmenu',e=>{if(touch.matches)block(e)});
+ // A toolbar change can resize the visual viewport without a window resize.
+ new ResizeObserver(()=>dispatchEvent(new Event('trackresize'))).observe(view);
  function available(){return turned&&!reducedMotion.matches&&typeof view.animate==='function'}
  async function rotate(out){
    const scale=Math.min(.82,.88*innerWidth/innerHeight);
@@ -2522,11 +2593,127 @@ const podiumShow=(()=>{
  }
  skip.onclick=$('leavePodium').onclick=advance;
  $('again').onclick=replay;
- addEventListener('resize',()=>{if(active&&bg){fit();draw()}});
+ addEventListener('trackresize',()=>{if(active&&bg){fit();draw()}});
  document.addEventListener('visibilitychange',()=>{prev=performance.now()});
  return {start,stop,advance,ready}
 })();
 
+</script>
+<script>'use strict';
+// Draw in the coordinate system of the original cover. Only the world
+// outside the car, light on the windscreen and suspension are animated.
+const nightDrive=(()=>{
+ const scene=$('scene'),img=$('hero'),canvas=$('cityLights'),g=canvas.getContext('2d');
+ const still=matchMedia('(prefers-reduced-motion: reduce)');
+ let visible=false,frame=0,last=0,t=0;
+ function fit(){
+   const w=scene.clientWidth,h=scene.clientHeight;
+   if(!w||!h)return;
+   canvas.width=Math.min(840,w);canvas.height=Math.round(h*canvas.width/w);
+   const s=Math.max(canvas.width/1672,canvas.height/941);
+   const focus=parseFloat(getComputedStyle(img).objectPosition)/100;
+   g.setTransform(s,0,0,s,(canvas.width-1672*s)*focus,(canvas.height-941*s)/2)
+ }
+ const box=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};
+ function path(points){
+   g.beginPath();
+   for(const [x,y] of points)g.lineTo(x,y);
+   g.closePath()
+ }
+ function beam(x,y,length,angle,h,color){
+   g.save();g.translate(x,y);g.rotate(angle);
+   for(const i of [5,2,1]){
+     g.globalAlpha=i===1?.96:.12;
+     box(0,-h*i/2,length,h*i,color)
+   }
+   g.restore()
+ }
+ function street(){
+   g.save();
+   path([[0,0],[680,0],[680,74],[625,149],[565,251],[503,381],[445,519],[394,675],[374,733],[244,745],[0,760]]);
+   g.clip();
+   const sky=g.createLinearGradient(0,95,0,655);
+   for(const [pos,color] of [[0,'#0b0b20'],[.57,'#22215a'],[.7,'#3a255b'],[1,'#0b0b20']])sky.addColorStop(pos,color);
+   box(0,0,700,770,sky);
+   for(let layer=0;layer<2;layer++){
+     const span=layer?84:52;
+     for(let i=0;i<14;i++){
+       const x=Math.floor((i*span+14*span-t*(layer?102:43)%(14*span))%(14*span))-span;
+       const y=228+((i*79+layer*115)%170)+layer*60;
+       const tint=layer?'#101132':'#191945';
+       box(x,y,span-6,305,tint);
+       box(x+14,y-12,span-34,15,tint);
+       if(i%3===0){
+         box(x+24,y-37,5,26,tint);
+         box(x+24,y-38,6,7,Math.sin(t*4+i)>.15?'#ff568c':'#893860')
+       }
+       for(let j=0;j<8;j++)for(let k=0;k<3;k++){
+         if((j*19+k*11+i*7)%8<4)continue;
+         box(x+7+k*span/4,y+14+j*20,span/6,7,layer?['#2962a4','#214584','#529cdf','#ad558d'][(i+j)%4]:'#363672')
+       }
+     }
+   }
+   box(0,470,680,115,'#10102a');
+   beam(0,438,510,.094,15,'#171937');
+   beam(0,529,481,-.02,9,'#572758');
+   // Equally spaced lamps approach the camera from the vanishing point.
+   for(let i=0;i<6;i++){
+     const d=81*Math.exp((i+t*3.45)%6*.403),x=575-d;
+     box(x,481-d*.14,4+d*.014,48+d*.22,'#1c1e40');
+     beam(x,481-d*.14,d*.23,.14,3+d*.012,'#ff547e');
+     beam(x,524+d*.215,d*.34,-.21,3+d*.015,'#44cdff');
+     if(i%2===0)beam(x,541+d*.30,d*.22,-.29,6,'#6f2964')
+   }
+   g.restore()
+ }
+ function sparkle(x,y,phase){
+   const r=Math.max(0,Math.sin(phase))**12;
+   if(r<.04)return;
+   g.globalAlpha=r;box(x-4,y-30*r,8,60*r,'white');box(x-22*r,y-4,44*r,8,'white');
+   box(x-8,y-8,16,16,'white');g.globalAlpha=1
+ }
+ function glass(){
+   g.save();
+   path([[425,874],[465,705],[575,392],[708,161],[800,92],[1000,42],[1672,42],[1672,877]]);
+   g.clip();g.globalCompositeOperation='screen';
+   const phase=(t+.25)%3.56;
+   const x=1800-phase*1250;
+   if(x>-650){
+     const shade=g.createLinearGradient(x,0,x+520,180);
+     const color=Math.floor((t+.25)/3.56)%2?'255,84,168':'96,194,255';
+     for(const [p,a] of [[0,0],[.4,.045],[.65,.19],[.75,.07],[1,0]])shade.addColorStop(p,'rgba('+color+','+a+')');
+     box(400,0,1280,900,shade)
+   }
+   const y=320+Math.sin(t*2.1)*58;
+   g.translate(1140,y);g.rotate(-.16);
+   const strip=g.createLinearGradient(0,-52,0,236);
+   strip.addColorStop(0,'#ffb27700');strip.addColorStop(.52,'#ffc68030');strip.addColorStop(1,'#ffe0d000');
+   box(-760,-52,1500,290,strip);
+   g.restore();
+   sparkle(1421,547,t*2.6);sparkle(1557,580,t*2.6-.86);
+   sparkle(288,777,t*1.55);
+   const k=(t*1.8)%2;
+   if(k<1)beam(1540-650*k,897,150,0,6,'#ccefff')
+ }
+ function cruise(ms){
+   frame=requestAnimationFrame(cruise);
+   if(ms-last<31)return;
+   if(last)t+=Math.min(.08,(ms-last)/1000);
+   last=ms;
+   g.clearRect(-200,-200,2100,1400);
+   street();glass()
+ }
+ function sync(){
+   cancelAnimationFrame(frame);last=0;
+   canvas.hidden=!visible||document.hidden||still.matches;
+   scene.classList.toggle('driving',!canvas.hidden);
+   if(!canvas.hidden){fit();frame=requestAnimationFrame(cruise)}
+ }
+ new ResizeObserver(fit).observe(scene);
+ still.addEventListener('change',sync);
+ document.addEventListener('visibilitychange',sync);
+ return {show(on){visible=on;sync()}}
+})();
 </script>
 <script>'use strict';
 const canvas=$('road'),g=canvas.getContext('2d',{alpha:false});
@@ -2580,7 +2767,7 @@ function resize(){
  skies[weather].forEach((color,i)=>sky.addColorStop([0,.69,1][i],color));
  if(me&&!['title','map','help','ceremony'].includes(mode))render();
 }
-resize();window.addEventListener('resize',resize);
+resize();window.addEventListener('trackresize',resize);
 window.addEventListener('trackorientation',clearInput);
 const embedded=window.parent!==window;
 
@@ -2593,7 +2780,7 @@ function unlock(){
     engine=audio.createOscillator();volume=audio.createGain();volume.gain.value=0;
     engine.type='triangle';engine.connect(volume);volume.connect(audio.destination);engine.start();raceMusic.init(audio);
    }
-   if(audio.state==='suspended')audio.resume().catch(()=>{});
+   if(audio.state==='suspended'||audio.state==='interrupted')audio.resume().catch(()=>{});
  }catch{}
 }
 function motor(){
@@ -2629,7 +2816,9 @@ function state(next){
  if(mode==='ceremony'&&next!=='ceremony')podiumShow.stop();
  mode=next;clearInput();motor();
  if(next==='run'||next==='coast')raceMusic.run(lap());
+ else if(['title','help','map'].includes(next))raceMusic.menu();
  else raceMusic.halt(next==='paused');
+ nightDrive.show(next==='title');
  const playing=mode==='count'||mode==='run',rolling=mode==='coast';
  $('cover').hidden=!['title','help'].includes(mode);
  const awards=mode==='ceremony';
@@ -2811,7 +3000,7 @@ addEventListener('keydown',e=>{
  if(['KeyA','KeyB'].includes(code))labels('AB');
  else if(!keys.has('KeyA')&&!keys.has('KeyB'))labels('ZX');
  if(mode==='map'&&['ArrowLeft','ArrowRight'].includes(code)){
-   e.preventDefault();selectStage(selected+(code==='ArrowLeft'?-1:1));$('goRace').focus();return
+   e.preventDefault();selectStage(selected+(code==='ArrowLeft'?-1:1));$('goRace').focus({preventScroll:true});return
  }
  if(['ArrowLeft','ArrowRight','KeyA','KeyB','KeyZ','KeyX'].includes(code)){
    e.preventDefault();keys.add(code);
@@ -2829,9 +3018,22 @@ addEventListener('keydown',e=>{
 });
 addEventListener('keyup',e=>keys.delete(e.code));
 addEventListener('blur',pause);
+function restoreMenu(){
+ if(['title','map','help'].includes(mode))raceMusic.menu()
+}
 addEventListener('pagehide',()=>raceMusic.halt());
-addEventListener('pointerdown',e=>{if(e.pointerType==='touch')labels('AB');if(audio?.state==='suspended')unlock()});
-document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+addEventListener('pageshow',restoreMenu);
+addEventListener('pointerdown',e=>{if(e.pointerType==='touch')labels('AB')});
+// A touch may only grant autoplay on release. The music button handles its own first tap.
+function resumeSound(e){
+ if(audio&&audio.state!=='running'&&!e.target.closest?.('#music,#sound,#tapMusic'))unlock()
+}
+for(const type of ['pointerdown','pointerup','touchend','keydown','click'])
+ document.addEventListener(type,resumeSound,{passive:true,capture:true});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){pause();if(['title','help','map'].includes(mode))raceMusic.halt(true)}
+ else restoreMenu()
+});
 function lap(){return Math.min(laps,1+Math.floor(me.z/lengthM))}
 function position(){return race.order().indexOf(race.me)+1}
 function message(s,d){notice=s;flash=d}
