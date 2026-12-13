@@ -604,6 +604,17 @@ body::after{top:auto;bottom:1.5%;filter:hue-rotate(138deg);mask-image:linear-gra
 #opening svg{width:1.32em;height:1em;color:var(--cyan)}
 #opening:is(:focus-visible,:hover) span{border-color:var(--pink)}
 @media(prefers-reduced-motion:reduce){#opening{display:none}}
+
+#openingAudio{
+ position:absolute;z-index:7;left:max(4vmin,calc(var(--left) + 10px));bottom:max(4vmin,calc(var(--bottom) + 9px));
+ --face:#090c27ef;--edge:linear-gradient(110deg,#ff82b4,#66d4ff);
+ font-size:clamp(11px,2.45vmin,25px);letter-spacing:.05em;transform:skew(-10deg)
+}
+#openingAudio svg{color:var(--pink)}
+@media(prefers-reduced-motion:no-preference){
+ #logo[role=button]{cursor:pointer;pointer-events:auto}
+ #logo[role=button]:focus-visible{outline:2px solid var(--cyan)}
+}
 </style>
 <!-- Oxanium font license
 Copyright 2019 The Oxanium Project Authors (https://github.com/sevmeyer/oxanium)
@@ -751,6 +762,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
  <defs>
   <g id="sweetWord"></g><g id="raceWord"></g>
  </defs>
+ <rect width="650" height="266" fill="transparent"/>
  <g transform="translate(85 29) skewX(-16)" stroke-linejoin="round">
   <g transform="translate(22 0) scale(.87 .89)">
    <use href="#sweetWord" fill="#250c39" stroke="#260d3f" stroke-width="19" y="6"/>
@@ -876,6 +888,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
  <canvas id="openingScene" aria-hidden="true"></canvas>
  <span>SKIP<svg viewBox="0 0 22 14" aria-hidden="true"><path d="M1 1h3l6 6-6 6H1l6-6zM9 1h3l6 6-6 6H9l6-6zM19 1h2v12h-2z"/></svg></span>
 </button>
+<button id="openingAudio" class="pixel" type="button" hidden><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M1 6h4l5-4v14l-5-4H1zm11-1h2v8h-2zm3-2h2v12h-2z"/></svg>PLAY WITH SOUND</button>
 </main>
 </div>
 <script>'use strict';
@@ -1486,7 +1499,7 @@ const raceMusic=(()=>{
    upcoming=begin(target,when)
  }
  function menu(){
-   if(document.hidden)return;
+   if(document.hidden||opening.busy)return;
    wanted=MENU;playing=true;
    if(enabled&&!ctx)unlock();
    updateIcon();sync()
@@ -1504,7 +1517,7 @@ const raceMusic=(()=>{
    if(paused&&active)saved=active.track===tracks[wanted]?cursor(active,now):0;
    stop(active,now,fromMenu?.24:.045);stop(upcoming,now,.005);active=upcoming=null
  }
- return {init,mix,menu,run,halt}
+ return {init,mix,menu,run,halt,get enabled(){return enabled}}
 })();
 </script>
 <script>'use strict';
@@ -3144,14 +3157,149 @@ function drawMirror(mx,my){
 }
 </script>
 <script>'use strict';
-// One short, self-contained race before the title. Time is in beats of Neon
-// (135 BPM). The cutscene never creates a GrandPrix or touches cup records.
+// The score and car effects share a start time on the same AudioContext.
+// Menu and in-race loops are managed independently by raceMusic.
+const introMix=(()=>{
+ const tracks=[{src:'assets/02e211ff525ba658e2d0.mp3',level:.36},{src:'assets/14a3292ef07bb20c98d0.mp3',level:.32}];
+ let ctx,ready,origin=null;
+ async function decode(track){
+   const raw=track.src.startsWith('data:')?
+     Uint8Array.from(atob(track.src.split(',')[1]),ch=>ch.charCodeAt(0)).buffer:
+     await (await fetch(track.src,{priority:'high'})).arrayBuffer();
+   track.audio=await ctx.decodeAudioData(raw)
+ }
+ function load(){
+   if(!audio)return Promise.resolve();
+   ctx=audio;
+   if(!ready)ready=Promise.allSettled(tracks.map(decode));
+   return ready
+ }
+ function halt(){
+   origin=null;
+   for(const track of tracks){
+     if(!track.node)continue;
+     const now=ctx.currentTime;
+     track.levelNode.gain.cancelScheduledValues(now);
+     track.levelNode.gain.setTargetAtTime(0,now,.006);
+     track.node.stop(now+.04);track.node=null
+   }
+ }
+ function sync(seconds){
+   if(!ctx||!sound||ctx.state!=='running'||document.hidden)return;
+   if(origin!==null&&Math.abs(ctx.currentTime-origin-seconds)>.17)halt();
+   if(origin===null)origin=ctx.currentTime+.022-seconds;
+   for(const track of tracks){
+     if(!track.audio||track.node||track===tracks[0]&&!raceMusic.enabled)continue;
+     const when=Math.max(ctx.currentTime+.005,origin),at=when-origin;
+     if(at>=track.audio.duration-.02)continue;
+     const node=ctx.createBufferSource(),level=ctx.createGain();
+     node.buffer=track.audio;node.connect(level);level.connect(ctx.destination);
+     level.gain.value=0;level.gain.setTargetAtTime(track.level,when,.004);
+     node.start(when,at);
+     node.onended=()=>{level.disconnect();node.disconnect()};
+     track.node=node;track.levelNode=level
+   }
+ }
+ return {load,sync,halt}
+})();
+
+// Game sprites reuse the portrait and both grips from the night drive cover.
+// Source paths are in night-drive.png pixels, with independent wheel and wrist pivots.
+const introCabin=(()=>{
+ let cabin,wheel,wrist,whole,bitten;
+ function prepare(){
+   if(cabin)return true;
+   const cover=$('hero');
+   // An HTTP image can report its dimensions long before drawImage has pixels.
+   // Wait for the cover before caching any part of the portrait.
+   if(!cover.complete||!cover.naturalWidth)return false;
+   function cut(x,y,w,h,path){
+     return sprite(w,h,(b,o,r,c)=>{
+       c.translate(-x,-y);c.clip(new Path2D(path),'evenodd');c.drawImage(cover,0,0)
+     })
+   }
+   // Only the areas behind the moving props need a clean plate. Reuse the
+   // opposite window, cheek and scarf so the light on the face stays intact.
+   cabin=sprite(2000,941,(b,o,r,c)=>{
+     c.drawImage(cover,0,0);
+     function reflect(axis,x,y,w,h){
+       c.save();c.translate(axis,0);c.scale(-1,1);
+       c.drawImage(cover,x,y,w,h,x,y,w,h);c.restore()
+     }
+     reflect(2260,260,0,330,941);
+     c.save();
+     c.clip(new Path2D('M1346 645Q1344 563 1411 521Q1483 483 1559 526Q1610 558 1610 635Q1610 687 1557 723L1554 781 1500 859 1471 855 1402 761 1404 726Q1357 707 1346 645Z'));
+     b(1555,495,60,370,'#0d0d21');
+     c.drawImage(cover,1168,557,147,72,1344,495,213,132);
+     c.drawImage(cover,1544,482,21,35,1544,510,21,87);
+     c.save();
+     c.beginPath();c.ellipse(1377,508,67,46,0,0,Math.PI*2);c.clip();
+     reflect(2310,862,452,145,104);c.restore();
+     // Reflect the outline below the light beam, never the lit left jaw.
+     c.save();c.clip(new Path2D('M1340 597L1558 597 1557 688 1340 738Z'));
+     reflect(2310,728,597,251,158);c.restore();
+     c.drawImage(cover,1080,675,153,47,1390,686,166,80);
+     c.drawImage(cover,1080,675,153,47,1370,765,185,98);
+     c.restore();
+     // Uncover the collar as the steering hand moves left or right.
+     c.save();
+     c.clip(new Path2D('M736 839L740 748Q780 694 844 695Q900 694 924 747Q1160 690 1375 791L1450 895H694Z'));
+     c.drawImage(cover,966,670,248,55,685,688,781,205);
+     c.restore()
+   });
+   wheel=cut(692,695,758,200,
+    'M698 890L715 865 747 838Q726 783 748 750Q785 698 845 697Q893 696 920 742L948 742Q1193 695 1366 791L1450 888H1328Q1238 807 1091 818Q955 816 864 891Z');
+   wrist=cut(1430,773,108,85,
+    'M1435 780L1535 780Q1517 856 1484 855Q1455 854 1435 780Z');
+   whole=cut(1344,504,266,360,
+    'M1350 637Q1348 559 1414 524Q1483 488 1556 530Q1606 561 1605 628Q1606 687 1555 720Q1558 804 1484 806Q1405 804 1407 727Q1355 704 1350 637Z M1451 612Q1451 589 1481 589Q1512 588 1512 612Q1512 633 1480 633Q1451 633 1451 612Z');
+   bitten=sprite(266,360,(b,o,r,c)=>{
+     c.drawImage(whole,0,0);
+     // Leave three shallow scallops where the leading edge met the mouth.
+     for(const [x,y] of [[21,90],[42,61],[73,43]]){
+       c.globalCompositeOperation='source-atop';
+       o(x,y,32,31,'#842749');o(x,y,28,27,'#ffe195')
+     }
+     c.globalCompositeOperation='destination-out';
+     for(const [x,y] of [[21,90],[42,61],[73,43]])o(x,y,22,21,'black')
+   });
+   return true
+ }
+ function paint(c,reach,chew,steer,bit,crumbs){
+   if(!prepare())return;
+   c.save();c.translate(0,Math.round(chew*6));c.drawImage(cabin,0,0);
+   // Steer into the slide. Keep the wheel and the right paw on the same pivot.
+   c.save();c.translate(1090,1230);c.rotate(steer*.12);
+   c.drawImage(wheel,-398,-535);c.restore();
+   // Raise the pastry from the left hand until its rim touches the mouth.
+   c.save();c.translate(1478-245*reach,618+4*reach-19*Math.sin(reach*Math.PI));
+   c.save();c.translate(0,152);c.rotate(-.76*reach);
+   c.drawImage(wrist,-50,0,108,85+92*reach);c.restore();
+   c.rotate(.08*reach);
+   c.drawImage(bit?bitten:whole,-134,-114);c.restore();
+   if(crumbs>0&&crumbs<1.5){
+     for(let i=0;i<12;i++){
+       const u=crumbs-i*.032;
+       if(u<0||u>1)continue;
+       c.fillStyle=['#ff5e8e','#ffeca9','#e19542'][i%3];
+       c.fillRect(1165+i*4+(i*22-117)*u,548+i%3*9+225*u*u-81*u,12-6*u,11-6*u)
+     }
+   }
+   c.restore()
+ }
+ function release(){cabin=wheel=wrist=whole=bitten=null}
+ return {prepare,paint,release}
+})();
+</script>
+<script>'use strict';
+// One short, self-contained race before the title. Time is in beats of Ignition
+// (180 BPM). The cutscene never creates a GrandPrix or touches cup records.
 const opening=(()=>{
  const skip=$('opening'),screen=$('openingScene'),c=screen.getContext('2d');
  const hero=$('hero'),still=matchMedia('(prefers-reduced-motion: reduce)');
  const pink='#ff4796',ice='#6df5ff',navy='#090923',milk='#fff3ee';
- const bpm=135,duration=12;
- let playing=false,started=false,raf=0,clock=0,last=0,w=480,h=270,mid=240;
+ const bpm=180,duration=24;
+ let playing=false,started=false,played=false,runID=0,raf=0,clock=0,last=0,w=480,h=270,mid=240;
  let skyline,near,sky;
  const ramp=(t,a,b)=>clamp((t-a)/(b-a),0,1);
  function ease(t,a,b){const f=ramp(t,a,b);return f*f*(3-2*f)}
@@ -3222,7 +3370,7 @@ const opening=(()=>{
    glow(mx,my,61,'#ac95ff77');
    for(let j=-21;j<=21;j++){
      const d=Math.round(Math.sqrt(441-j*j));
-     rect(mx-d,my+j,d*2,1,j<6?milk:'#ffcdeb')
+     rect(mx-d,my+j,d*2,2,j<6?milk:'#ffcdeb')
    }
    for(let i=0;i<8;i++){
      const x=mx-72+(i*33)%106-t*1.2;
@@ -3244,13 +3392,21 @@ const opening=(()=>{
  }
  // Every lamp, lane marker and rail post is projected from its distance
  // along the highway, so they pass the camera faster near the bottom.
- function freeway(t,x,y,boost){
+ function freeway(t,x,y,boost,bend){
    const span=Math.min(340,Math.max(212,w*.655)),depth=h-y;
-   const z=t*.59+Math.max(0,t-7)*.74;
-   const bottom=mid-(x-mid)*.42;
-   const X=(k,d)=>x+(bottom-x+span*k)*d,Y=d=>y+depth*d;
+   const z=t*.24+Math.min(2.4,t)**2*.072+.346*Math.max(0,t-2.4)+.66*Math.max(0,t-16);
+   const bottom=mid-(x-mid)*.15;
+   const X=(k,d)=>x+(bottom-x+span*k)*d-bend*d*Math.max(0,1-d),Y=d=>y+depth*d;
    function strip(k1,k2,d1,d2,color){
-     poly(color,X(k1,d1),Y(d1),X(k2,d1),Y(d1),X(k2,d2),Y(d2),X(k1,d2),Y(d2))
+     const n=bend?Math.max(1,Math.ceil((d2-d1)*22)):1;
+     c.fillStyle=color;c.beginPath();
+     for(let i=0;i<=n;i++){
+       const d=d1+(d2-d1)*i/n;c.lineTo(X(k1,d),Y(d))
+     }
+     for(let i=n;i>=0;i--){
+       const d=d1+(d2-d1)*i/n;c.lineTo(X(k2,d),Y(d))
+     }
+     c.closePath();c.fill()
    }
    const asphalt=c.createLinearGradient(0,y,0,h);
    asphalt.addColorStop(0,'#6862ae');asphalt.addColorStop(.38,'#302e62');asphalt.addColorStop(1,'#111230');
@@ -3262,12 +3418,11 @@ const opening=(()=>{
      strip(side*.93,side*.97,0,1.08,col);
      strip(side*.77,side*.92,0,1.08,side<0?'#169acc40':'#ff45952f');
      strip(side*.74,side*.75,0,1.08,'#a593ce60');
-     const sx=X(side*.96,1.7);
-     poly('#18153b',x,y,sx,h+depth*.7,sx,h+depth*.7-99,x,y);
-     for(let j=0;j<3;j++){
-       const a=h+depth*.7-j*36;
-       poly(j===1?col:'#6f72ba',x,y,sx,a-6,sx,a,x,y)
-     }
+     // The illuminated barrier follows the projected turn.
+     strip(side*.985,side*1.33,0,1.12,'#1b1a43');
+     strip(side*1.03,side*1.045,0,1.12,'#6f72ba');
+     strip(side*1.19,side*1.23,0,1.12,col);
+     strip(side*1.32,side*1.34,0,1.12,'#8568ac');
      for(let i=30;i>=0;i--){
        const d=1/(i+1.07-mod(z*3,1)),end=1/(i+1.53-mod(z*3,1));
        if(end>1.03)continue;
@@ -3297,7 +3452,7 @@ const opening=(()=>{
      }
    }
  }
- function car(id,x,y,s,t,jet){
+ function car(id,x,y,s,t,jet,slip=0){
    const img=cars[id][Math.floor(t*11)%4],width=Math.round(img.width*s),height=Math.round(img.height*s);
    const floor=Math.round(y),base=floor+Math.round(Math.sin(t*9+id)*s*.58);
    c.save();c.translate(Math.round(x),base);
@@ -3309,7 +3464,8 @@ const opening=(()=>{
        poly(color,nozzle-8*s*k,-9*s,nozzle+8*s*k,-9*s,nozzle+side*len*.3*k,len*k)
      }
    }
-   c.drawImage(img,-Math.round(width/2),-height,width,height);
+   if(slip>.04)slideBody(img,width,height,s,slip);
+   else c.drawImage(img,-Math.round(width/2),-height,width,height);
    for(const side of [-1,1]){
      const lamp=width*(id?.22:.31)*side,at=-height*(id?.27:.26);
      glow(lamp,at,width*.134,'#ff304b7a');
@@ -3317,78 +3473,126 @@ const opening=(()=>{
    }
    c.restore()
  }
- function raceShot(t){
-   const jet=ease(t,7,7.63),launch=ease(t,9.3,11.42);
-   const turn=(Math.sin(t*.93+.32)*.075+.065*(1-ease(t,0,3)))*Math.min(w,500);
-   const x=mid+turn,y=Math.round(166-50*ease(t,0,2.4)-jet*9);
-   cityView(t,y,turn);freeway(t,x,y,jet);
-   if(!cars)return;
-   const fit=Math.min(1,w/385);
-   // Rivals fall behind the camera one at a time as the flower car accelerates.
-   for(const [id,lane,start,pass] of [[2,-.30,.25,8.6],[1,.55,.46,7.8],[3,-.61,.53,7.12]]){
-     const d=start+.045*Math.sin(t+id)+1.44*ramp(t,pass,pass+1.56)**2;
-     const offset=lane+(id===2?-.34*ease(t,6.7,8.9):.036*Math.sin(t*2+id));
-     const px=x+(offset*Math.min(w*.75,360)-turn*1.42)*d;
-     if(d<1.65)car(id,px,y+(h-y)*d,1.46*d*fit,t,0)
+ // Reveal the right flank as the rear steps left. The side, wheels and
+ // driver's silhouette are all sampled from the existing flower-car sprite.
+ function slideBody(img,width,height,s,slip){
+   const dx=width*.25*slip,dy=height*.083*slip,back=-width/2;
+   const depth=Math.ceil(dx);
+   for(let i=depth;i>=1;i--){
+     const f=i/depth;
+     c.drawImage(img,43,38,10,21,width*.27+i,-height*.424-dy*f,8*s,21*s)
    }
-   const py=255+(1-ease(t,.45,2.3))*154-13*jet-103*launch;
-   const px=mid+Math.min(w,500)*(-.165*(1-ease(t,.5,3.1))+.039*Math.sin(t*1.38)*(1-launch))+turn*launch;
-   const scale=(1.8-.42*jet-1.08*launch)*fit;
-   if(t<4){
-     const drop=ease(t,1.93,3.74);
-     const dx=x+(px-x)*drop,dy=-32+(py-scale*57+32)*drop;
-     const size=20+27*drop;
-     if(t>1.93&&t<3.78){
+   c.drawImage(img,38,56,12,10,width*.19+dx,-10*s-dy,11*s,10*s);
+   c.drawImage(img,0,0,56,40,back+dx*.66,-height-dy*.24,width,40*s);
+   c.drawImage(img,0,38,56,28,back,-28*s,width,28*s);
+   // A short, bright tail light streak follows the slip angle.
+   for(const sign of [-1,1]){
+     const lx=sign*width*.31,ly=-height*.255;
+     poly('#ff347aa0',lx,ly-2*s,lx+dx*1.6,ly-6*s,lx,ly+2*s)
+   }
+ }
+ function tires(x,py,s,t,slip){
+   if(slip<.01)return;
+   for(const side of [-1,1]){
+     const p=x+side*s*16;
+     const trail=30+65*slip;
+     poly('#0b082dd6',p-5*s,py-4,p+4*s,py-4,p+trail+7*s,h+40,p+trail-6*s,h+40);
+     for(let i=0;i<24;i++){
+       const u=mod(t*1.44+i*.379+side*.136,1),q=u*slip;
+       const xx=p+q*(82+18*Math.sin(i*4)),yy=py+u*(12+i%7*3)-q*q*65;
+       const r=(4+u*(10+i%13))*s*.63;
+       c.globalAlpha=slip*(1-u)*.62;
+       c.fillStyle=i%3?'#bcc8f5':'#ffcfed';
+       c.beginPath();c.arc(xx,yy,r,0,Math.PI*2);c.fill();
+       c.globalAlpha=slip*(1-u);
+       if(i%2===0)poly(i%4?milk:'#ffad5d',xx,yy+5,xx+12*u,yy+1,xx-1,yy+7)
+     }
+   }
+   c.globalAlpha=1
+ }
+ function raceShot(t){
+   const sprint=ease(t,.32,2.45)*(1-ease(t,4.24,5.58));
+   const drift=ease(t,4.63,6.42)*(1-ease(t,10.2,11.2));
+   const jet=ease(t,15.91,16.48),launch=ease(t,19.36,22.97);
+   const cam=ease(t,7.92,10.42)*(1-ease(t,12,15));
+   const scaleTo=Math.min(1,w/385),view=Math.min(w,500);
+   const turn=view*(.045*Math.sin(t*.87)+.255*drift),bend=drift*view*.47;
+   const x=mid+turn,y=Math.round(156-39*ease(t,0,2.35)-jet*12);
+   const py=255+(1-ease(t,.05,1.85))*128-20*drift-15*jet-102*launch;
+   const px=mid+view*(-.13*(1-ease(t,0,1.98))+.032*Math.sin(t*1.52)*(1-launch)-.116*drift)+turn*launch;
+   const scale=(1.94-.45*sprint-.36*drift-.55*jet-1.08*launch)*scaleTo;
+   // Push toward the cabin while banking with the bend. Keep the focus point
+   // on the seat as the rear wheels step out of the camera's field of view.
+   const zoom=1+.21*drift+cam*2.78+.24*(1-ease(t,16,17))*jet;
+   c.save();c.translate(mid,h*.5);c.scale(zoom,zoom);c.rotate(-.073*drift);
+   c.translate(-mid-(px-mid+scale*10)*cam,-h*.5-(py-48*scale-h*.5)*cam);
+   cityView(t,y,turn);freeway(t,x,y,Math.max(.76*sprint,jet),bend);
+   if(!cars){c.restore();return}
+   for(const [id,lane,start,pass] of [[2,-.31,.25,18.67],[1,.56,.46,17.32],[3,-.61,.53,16.38]]){
+     const d=start+.036*Math.sin(t+id)+-(id===3?.195:.08)*drift+1.44*ramp(t,pass,pass+1.76)**2;
+     const k=lane+(id===2?-.31*ease(t,15.6,18):.033*Math.sin(t*2+id));
+     const rx=x+(k*Math.min(w*.655,340)-turn*1.15)*d-bend*d*Math.max(0,1-d);
+     if(d<1.65)car(id,rx,y+(h-y)*d,1.46*d*scaleTo,t,0)
+   }
+   if(t>=2.18&&t<4.79){
+     const f=ease(t,2.18,4.02);
+     const dx=x+(px-x)*f,dy=-32+(py-scale*58+32)*f;
+     const size=19+28*f;
+     if(t<4.03){
        glow(dx,dy,size,'#ff559074');c.save();c.translate(dx,dy);c.rotate(t*3.4);
        c.drawImage(dropArt.donut,-size/2,-size/2,size,size);c.restore();
        star(dx+size*.45,dy-size*.3,4,milk)
      }
-     if(t>3.66){
-       const f=(t-3.66)/.34;
-       for(let i=0;i<16;i++){
-         const a=i*Math.PI/8;
-         star(dx+Math.cos(a)*f*68,dy+Math.sin(a)*f*51,3,i%2?milk:pink)
+     if(t>3.9){
+       const u=(t-3.9)/.89;
+       for(let i=0;i<18;i++){
+         const a=i*Math.PI/9;
+         star(dx+Math.cos(a)*u*93,dy+Math.sin(a)*u*72,Math.ceil((1-u)*5),i%2?milk:pink)
        }
      }
    }
-   car(0,px,py,scale,t,jet)
+   tires(px,py,scale,t,drift);
+   car(0,px,py,scale,t,jet,drift);
+   c.restore()
  }
- // The close-up is a camera crop of the existing cover. The light travels
- // across its windshield, then the shot cuts back to the same stretch of road.
  function cockpit(t){
-   const f=ease(t,4,6.98);
-   const scale=Math.max(h/817,Math.min(w/(825+207*f),h/404));
-   const x=Math.min(1152+36*f,1672-w/(2*scale)),y=436+43*f;
-   const left=Math.round(mid-x*scale),top=Math.round(h*.5-y*scale);
-   rect(0,0,w,h,navy);
-   c.save();
-   c.translate(left,top);c.scale(scale,scale);c.drawImage(hero,0,0);
+   const f=ease(t,9.44,12.67),back=ease(t,13.92,16.21);
+   const reach=ease(t,11.29,12.88)-ease(t,13.29,14.97);
+   const bite=t>=13,chew=Math.sin(Math.PI*4*ramp(t,13,14.58));
+   const steer=-.96+1.51*ease(t,9.65,12.18)-.52*ease(t,12.54,15.54);
+   const scale=Math.max(h/765,Math.min(w/(1330-455*f+318*back),h/(748-238*f+109*back)));
+   const left=Math.round(mid-(1115+59*f-29*back)*scale),top=Math.round(h*.5-(548+8*f)*scale);
+   rect(0,0,w,h,navy);c.save();
+   c.translate(left,top);c.scale(scale,scale);
+   introCabin.paint(c,reach,chew,steer,bite,(t-13)*.91);
    c.globalCompositeOperation='screen';
-   const p=1800-520*(t-4);
+   const p=1890-693*(t-9.78);
    const strip=c.createLinearGradient(p-85,0,p+160,115);
-   strip.addColorStop(0,'#75dcff00');strip.addColorStop(.46,'#fff2ce75');
-   strip.addColorStop(.52,'#ffffff99');strip.addColorStop(.6,'#ffaec443');strip.addColorStop(1,'#ffaec400');
-   rect(0,0,1672,941,strip);c.restore();
-   const pulse=Math.sin(Math.PI*ramp(t,5.56,6.85));
+   strip.addColorStop(0,'#75dcff00');strip.addColorStop(.46,'#fff2ce65');
+   strip.addColorStop(.52,'#ffffff85');strip.addColorStop(.6,'#ffaec443');strip.addColorStop(1,'#ffaec400');
+   rect(0,0,2000,941,strip);c.restore();
+   const pulse=Math.sin(Math.PI*ramp(t,10.22,11.35));
    if(pulse>.02)star(left+1421*scale,top+546*scale,Math.round(12*pulse),milk);
-   // Speed streaks trace the direction of the original diagonal headlight.
+   const rush=1-.88*ease(t,10.8,12.15)+.88*ease(t,14.25,16);
+   c.globalAlpha=rush;
    for(let i=0;i<26;i++){
-     const xx=mod(93*i-t*(340+37*(i%5)),w+165)-130;
-     const yy=(i%2?h-32:26)+(i*59%41)-21-(xx-mid)*.115;
+     const xx=mod(93*i-t*(300+37*(i%5)),w+165)-130;
+     const yy=(i%2?h-23:16)+(i*59%41)-21-(xx-mid)*.115;
      poly(i%3?'#fff5eb95':'#56eaffca',xx,yy,xx+100,yy-13,xx+12,yy+2)
    }
+   c.globalAlpha=1
  }
  // Cut along a moving diagonal so the bright leading edge always meets
  // the next shot. During the last wipe the live title is behind the canvas.
  function draw(t){
-   const out=t>=11.03;
+   const out=t>=22.70;
    if(out)c.clearRect(0,0,w,h);
    if(!out&&(!hero.complete||!hero.naturalWidth)){raceShot(t);return}
-   if(!out&&(t<3.82||t>=7.18)){raceShot(t);return}
-   if(t>=4.18&&t<6.82){cockpit(t);return}
-   if(t>=11.61)return;
-   const first=t<5;
-   const f=out?ramp(t,11.03,11.61):first?ramp(t,3.82,4.18):ramp(t,6.82,7.18);
+   if(!out&&(t<9.51||t>=16.27)){raceShot(t);return}
+   if(t>=10.15&&t<15.7){cockpit(t);return}
+   if(t>=23.5)return;
+   const first=t<12;
+   const f=out?ramp(t,22.70,23.5):first?ramp(t,9.51,10.15):ramp(t,15.7,16.27);
    const x=(w+230)*f-120;
    if(!out){
      if(first)cockpit(t);else raceShot(t)
@@ -3401,54 +3605,71 @@ const opening=(()=>{
      const q=x+offset;poly(color,q+49,0,q+49+width,0,q-49+width,h,q-49,h)
    }
  }
+ const enable=$('openingAudio');
  function stop(){
    if(!playing)return;
    playing=false;cancelAnimationFrame(raf);
-   skip.hidden=true;
+   skip.hidden=enable.hidden=true;
    $('cover').inert=$('top').inert=false;
    $('menu').style.removeProperty('translate');
    $('actions').style.removeProperty('opacity');
    $('top').style.removeProperty('opacity');
    if(!started)nightDrive.show(true);
+   introMix.halt();raceMusic.menu();introCabin.release();
    screen.width=screen.height=1;near=skyline=sky=null
  }
  function frame(ms){
    if(!playing)return;
-   const prev=clock;
    if(last)clock+=Math.min(.1,(ms-last)/1000)*bpm/60;
    last=ms;
    if(clock>=duration){stop();return}
-   if(clock>=11.03){
+   if(clock>=22.7){
      if(!started){nightDrive.show(true);started=true}
-     const rest=1-ease(clock,11.04,11.8);
+     const rest=1-ease(clock,22.7,23.73);
      $('menu').style.translate=(-rest*112)+'% 0';
-     $('actions').style.opacity=$('top').style.opacity=String(ease(clock,11.37,12))
+     $('actions').style.opacity=$('top').style.opacity=String(ease(clock,23.12,24))
    }
-   if(audio?.state==='running'&&sound){
-     if(prev<3.68&&clock>=3.68)tone(740,.15,0,1480);
-     if(prev<7&&clock>=7)tone(84,.37,0,430)
-   }
+   enable.hidden=!sound||!audio||audio.state==='running'||started;
+   introMix.sync(clock*60/bpm);
    draw(clock);raf=requestAnimationFrame(frame)
  }
  async function start(){
-   if(still.matches||skip.hasAttribute("data-preview")){skip.hidden=true;return}
-   playing=true;skip.hidden=false;
+   if(playing||mode!=='title')return;
+   played=true;
+   if(still.matches||skip.hasAttribute("data-preview")){skip.hidden=true;raceMusic.menu();return}
+   const id=++runID;
+   playing=true;started=false;skip.hidden=false;clock=last=0;
    $('cover').inert=$('top').inert=true;nightDrive.show(false);
+   raceMusic.halt();unlock();
    skyline=buildings(false);near=buildings(true);fit();draw(0);skip.style.background='transparent';
-   // Keep the establishing shot visible while the phone is turning. A slow
-   // image download must never trap a player behind the opening.
    try{
-     const art=Promise.all([loaded,hero.decode()]);
+     const art=Promise.all([loaded,hero.decode(),introMix.load()]);
      await Promise.all([raceView.ready,Promise.race([art,new Promise(resolve=>setTimeout(resolve,2500))])])
-   }catch{stop();return}
-   if(!playing)return;
-   fit();draw(0);raf=requestAnimationFrame(frame)
+   }catch{if(id===runID)stop();return}
+   if(!playing||id!==runID)return;
+   introCabin.prepare();fit();draw(0);raf=requestAnimationFrame(frame)
  }
  skip.onclick=stop;
+ // On browsers that require a gesture, this separate target plays from the
+ // first rev. The rest of the screen retains its existing tap-to-skip action.
+ enable.onclick=()=>{
+   if(!playing||started)return;
+   unlock();introMix.halt();clock=last=0;draw(0)
+ };
+ if(!skip.hasAttribute('data-preview')){
+   const logo=$('logo');
+   logo.setAttribute('role','button');logo.setAttribute('aria-description','Replay opening');
+   logo.setAttribute('tabindex','0');logo.onclick=start;
+   logo.onkeydown=e=>{
+     if(['Enter','Space'].includes(e.code)){
+       e.stopPropagation();e.preventDefault();if(!e.repeat)start()
+     }
+   }
+ }
  still.addEventListener('change',()=>{if(still.matches)stop()});
  window.addEventListener('trackresize',()=>{if(playing){fit();draw(clock)}});
- document.addEventListener('visibilitychange',()=>{last=0});
- return {start,stop,get active(){return playing}}
+ document.addEventListener('visibilitychange',()=>{last=0;if(document.hidden)introMix.halt()});
+ return {start,stop,get active(){return playing},get busy(){return playing||!played}}
 })();
 </script>
 <script>'use strict';
@@ -3783,7 +4004,7 @@ addEventListener('pageshow',restoreMenu);
 addEventListener('pointerdown',e=>{if(e.pointerType==='touch')labels('AB')});
 // A touch may only grant autoplay on release. The music button handles its own first tap.
 function resumeSound(e){
- if(audio&&audio.state!=='running'&&!e.target.closest?.('#music,#sound,#tapMusic'))unlock()
+ if(audio&&audio.state!=='running'&&!e.target.closest?.('#music,#sound,#tapMusic,#openingAudio'))unlock()
 }
 for(const type of ['pointerdown','pointerup','touchend','keydown','click'])
  document.addEventListener(type,resumeSound,{passive:true,capture:true});
