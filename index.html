@@ -591,7 +591,7 @@ body::after{top:auto;bottom:1.5%;filter:hue-rotate(138deg);mask-image:linear-gra
 /* A single screen-sized target also catches taps outside the skip label. */
 #opening{
  position:absolute;inset:0;width:100%;height:100%;z-index:6;
- background:#090923;color:var(--frost);outline-offset:-4px
+ background:#000;color:var(--frost);outline-offset:-4px
 }
 #openingScene{width:100%;height:100%;display:block}
 #opening span{
@@ -605,29 +605,19 @@ body::after{top:auto;bottom:1.5%;filter:hue-rotate(138deg);mask-image:linear-gra
 #opening:is(:focus-visible,:hover) span{border-color:var(--pink)}
 @media(prefers-reduced-motion:reduce){#opening{display:none}}
 
-/* Use the entire cover as the first gesture target. No menu items are
-   interactive until the opening has started and been dismissed. */
-#tapStart,#cover.waiting #actions,#cover.waiting~#top{display:none}
-#cover.waiting{cursor:pointer}
-#cover.waiting #logo{pointer-events:none}
-#cover.waiting #tapStart{
- display:flex;position:relative;gap:.64em;width:88%;margin-bottom:16%;
- font:800 italic min(2.56cqw,4.35cqh)/1 Oxanium,sans-serif;
- letter-spacing:.065em;padding:.74em .5em .66em;transform:skew(-8deg);
- --edge:linear-gradient(148deg,#fff2f9,#ff80bd 60%,#fc337d);
- --face:linear-gradient(105deg,#ff98c6,#ff418c 90%);
- color:#140d32;box-shadow:0 4px #091131
+/* Keep the cover and controls out of view until the last frame. */
+body:has(#cover.prelude)::before,body:has(#cover.prelude)::after{display:none}
+#cover.prelude{background:#000}
+#tapStart,#cover.prelude #scene,#cover.prelude #menu,#cover.prelude~#top{display:none}
+#cover.prelude:not([inert]) #tapStart{
+ display:flex;position:absolute;inset:0;width:100%;height:100%;
+ background:#000;color:#fff;border-radius:0;appearance:none;
+ font:800 clamp(18px,min(5.8cqw,8.2cqh),96px)/1 Oxanium,sans-serif;
+ letter-spacing:.09em;text-indent:.09em
 }
-#tapStart svg{width:1.08em;height:1em;flex:none}
 @media (prefers-reduced-motion:no-preference){
- #tapStart svg{animation:startPulse 1.15s ease-in-out infinite}
- @keyframes startPulse{50%{translate:.13em 0;opacity:.55}}
-}
-@container cockpit (max-aspect-ratio:1/1){
- #cover.waiting #tapStart{
-  position:absolute;bottom:max(9cqh,calc(var(--bottom) + 10px));margin:0;
-  font-size:min(5.1cqw,3.2cqh);width:min(80cqw,51cqh)
- }
+ #tapStart span{animation:startBlink 1.3s ease-in-out infinite}
+ @keyframes startBlink{0%,58%,100%{opacity:1}73%,86%{opacity:0}}
 }
 @media(prefers-reduced-motion:no-preference){
  #logo[role=button]{cursor:pointer;pointer-events:auto}
@@ -773,7 +763,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
  <use href="#shine" transform="translate(205 26)"/>
  <use href="#shine" transform="translate(710 117) scale(.8)"/>
 </svg>
-<section id="cover" class="waiting">
+<section id="cover" class="prelude">
+<button id="tapStart" type="button"><span>TAP TO START</span></button>
 <div id="scene"><img id="hero" src='assets/2f530d99429bfc1d05c2.png' alt="A streak of city light crosses Rakko’s eyes at night. His right paw grips the wheel of his white convertible, his left holds a pink doughnut." draggable="false"><canvas id="cityLights" aria-hidden="true"></canvas></div>
 <div id="menu">
 <svg id="logo" viewBox="0 0 650 266" role="img" aria-label="SWEET RACINNG">
@@ -799,7 +790,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
  </g>
  <use href="#shine" transform="translate(111 29)"/><use href="#shine" transform="translate(610 119) scale(1.3)"/><use href="#shine" transform="translate(315 222) scale(.65)"/>
 </svg>
-<button id="tapStart" class="pixel primary" type="button">TAP TO START<svg viewBox="0 0 20 16" aria-hidden="true"><use href="#arrowIcon"/><use href="#arrowIcon" x="8"/></svg></button>
 <div id="actions">
 <button id="mapBtn" class="pixel primary"><svg viewBox="0 0 22 18"><path d="M1 1h2v16H1zm4 0h4v4H5zm8 0h4v4h-4zM9 5h4v4H9zm8 0h4v4h-4zM5 9h4v4H5zm8 0h4v4h-4z"/></svg><span>Race Map</span><i aria-hidden="true"></i></button>
 <div id="shortcuts"><button id="start"  disabled class="pixel"><svg viewBox="0 0 16 16"><path d="M3 1h3v2h3v2h3v2h3v2h-3v2H9v2H6v2H3z"/></svg><span>Quick Race</span></button>
@@ -3327,7 +3317,7 @@ const opening=(()=>{
  const hero=$('hero'),still=matchMedia('(prefers-reduced-motion: reduce)');
  const pink='#ff4796',ice='#6df5ff',navy='#090923',milk='#fff3ee';
  const bpm=180,duration=24;
- let playing=false,started=false,runID=0,raf=0,clock=0,last=0,w=480,h=270,mid=240;
+ let playing=false,runID=0,raf=0,clock=0,last=0,w=480,h=270,mid=240;
  let skyline,near,sky;
  const ramp=(t,a,b)=>clamp((t-a)/(b-a),0,1);
  function ease(t,a,b){const f=ramp(t,a,b);return f*f*(3-2*f)}
@@ -3613,14 +3603,13 @@ const opening=(()=>{
  // Cut along a moving diagonal so the bright leading edge always meets
  // the next shot. During the last wipe the live title is behind the canvas.
  function draw(t){
-   const out=t>=22.70;
+   const out=t>=23.2;
    if(out)c.clearRect(0,0,w,h);
    if(!out&&(!hero.complete||!hero.naturalWidth)){raceShot(t);return}
    if(!out&&(t<9.51||t>=16.27)){raceShot(t);return}
    if(t>=10.15&&t<15.7){cockpit(t);return}
-   if(t>=23.5)return;
    const first=t<12;
-   const f=out?ramp(t,22.70,23.5):first?ramp(t,9.51,10.15):ramp(t,15.7,16.27);
+   const f=out?ramp(t,23.2,duration):first?ramp(t,9.51,10.15):ramp(t,15.7,16.27);
    const x=(w+230)*f-120;
    if(!out){
      if(first)cockpit(t);else raceShot(t)
@@ -3635,16 +3624,14 @@ const opening=(()=>{
  }
  const cover=$('cover');
  let waiting=!skip.hasAttribute('data-preview');
- cover.classList.toggle('waiting',waiting);
+ cover.classList.toggle('prelude',waiting);
  function stop(){
    if(!playing)return;
    playing=false;cancelAnimationFrame(raf);
    skip.hidden=true;
-   $('cover').inert=$('top').inert=false;
-   $('menu').style.removeProperty('translate');
-   $('actions').style.removeProperty('opacity');
-   $('top').style.removeProperty('opacity');
-   if(!started)nightDrive.show(true);
+   cover.inert=$('top').inert=false;
+   cover.classList.remove('prelude');
+   nightDrive.show(true);
    introMix.halt();raceMusic.menu();introCabin.release();
    screen.width=screen.height=1;near=skyline=sky=null
  }
@@ -3653,12 +3640,6 @@ const opening=(()=>{
    if(last)clock+=Math.min(.1,(ms-last)/1000)*bpm/60;
    last=ms;
    if(clock>=duration){stop();return}
-   if(clock>=22.7){
-     if(!started){nightDrive.show(true);started=true}
-     const rest=1-ease(clock,22.7,23.73);
-     $('menu').style.translate=(-rest*112)+'% 0';
-     $('actions').style.opacity=$('top').style.opacity=String(ease(clock,23.12,24))
-   }
    introMix.sync(clock*60/bpm);
    draw(clock);raf=requestAnimationFrame(frame)
  }
@@ -3671,13 +3652,14 @@ const opening=(()=>{
      await resumed;
      if(id!==runID||audio.state!=='running'||mode!=='title')return
    }
-   waiting=false;cover.classList.remove('waiting');
+   waiting=false;
    $('logo').setAttribute('tabindex','0');
-   if(still.matches){raceMusic.menu();return}
-   playing=true;started=false;skip.hidden=false;clock=last=0;
+   if(still.matches){cover.classList.remove('prelude');raceMusic.menu();return}
+   cover.classList.add('prelude');
+   playing=true;skip.hidden=false;clock=last=0;
    cover.inert=$('top').inert=true;nightDrive.show(false);
    raceMusic.halt();
-   skyline=buildings(false);near=buildings(true);fit();draw(0);skip.style.background='transparent';
+   skyline=buildings(false);near=buildings(true);fit();draw(0);
    try{
      // Load both stems before advancing the visual clock. A slow connection
      // must not start either track midway through the first acceleration.
@@ -3688,12 +3670,7 @@ const opening=(()=>{
  }
  skip.onclick=stop;
  if(waiting){
-   // A single click is consumed by the gate. Only a subsequent gesture can
-   // land on the separate skip button.
-   cover.addEventListener('click',e=>{
-     if(!waiting)return;
-     e.stopPropagation();start()
-   },true);
+   $('tapStart').onclick=start;
    if(!still.matches)introMix.preload();
    const logo=$('logo');
    logo.setAttribute('role','button');logo.setAttribute('aria-description','Replay opening');
